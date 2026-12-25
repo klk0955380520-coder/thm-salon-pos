@@ -668,4 +668,779 @@
         deviceView === 'iphone'
           ? 'max-w-[430px] mx-auto my-4 rounded-[44px] border-[10px] border-slate-900 shadow-2xl overflow-hidden min-h-[840px]'
           : deviceView === 'ipad'
-          ? 'max-w
+          ? 'max-w-[1120px] mx-auto my-4 rounded-[36px] border-[10px] border-slate-900 shadow-2xl overflow-hidden min-h-[760px]'
+          : 'w-full min-h-screen';
+
+      return (
+        <div className="min-h-screen pb-10">
+          {/* 頂部裝置模擬切換列 */}
+          <div className="bg-white/70 backdrop-blur-md border-b border-white/60 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 sticky top-0 z-40">
+            <div className="flex items-center gap-2 font-medium">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+              <span>聖山沙龍空間POS機</span>
+              <button onClick={resetMenuToLatest} className="ml-1 px-2 py-0.5 rounded bg-slate-200 hover:bg-slate-300 text-[10px] font-semibold">
+                重置菜單
+              </button>
+              <button onClick={() => setShowPunchModal(true)} className="px-2 py-0.5 rounded bg-indigo-100 hover:bg-indigo-200 text-indigo-700 text-[10px] font-semibold">
+                打卡{punchInInfo?.staff?.length ? ` (${punchInInfo.staff.join('/')})` : ''}
+              </button>
+            </div>
+            <div className="flex items-center gap-1 bg-slate-200/70 p-1 rounded-full">
+              {[{ id: 'full', label: '全螢幕' }, { id: 'ipad', label: 'iPad 雙欄' }, { id: 'iphone', label: 'iPhone 單欄' }].map((v) => (
+                <button
+                  key={v.id}
+                  onClick={() => setDeviceView(v.id)}
+                  className={`px-3 py-1 rounded-full transition-all ${deviceView === v.id ? 'bg-white text-slate-900 shadow-sm font-semibold' : 'text-slate-600'}`}
+                >
+                  {v.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className={`${containerStyle} bg-gradient-to-br from-[#EEF2FF] via-[#F8FAFC] to-[#FCE7F3] relative flex flex-col`}>
+            {toastMessage && (
+              <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 bg-slate-900/85 backdrop-blur-xl text-white px-5 py-2.5 rounded-full shadow-lg text-sm font-medium">
+                ✓ {toastMessage}
+              </div>
+            )}
+
+            {/* Header */}
+            <header className="bg-white/65 backdrop-blur-xl border-b border-white/70 px-4 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
+              <div className="flex items-center gap-3">
+                <img
+                  src="./thm-logo.png"
+                  alt="聖山沙龍空間POS機"
+                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                  className="w-11 h-11 rounded-2xl object-cover shadow-md bg-white border border-white"
+                />
+                <div>
+                  <h1 className="font-bold text-slate-900 text-base leading-tight">聖山沙龍空間POS機</h1>
+                  <p className="text-[11px] text-slate-500">
+                    {currentEvent.includeDrink ? '門票含 $150 飲品兌換 (超過補差額)' : '純門票入場'} ・ 🔴 熱 / 🔵 冰
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <nav className="flex items-center bg-slate-200/65 backdrop-blur-md p-1 rounded-2xl border border-white/60 overflow-x-auto no-scrollbar">
+                  {[
+                    { id: 'pos', label: '☕ 點餐收銀' },
+                    { id: 'queue', label: `🔔 待出餐${prepQueue.length > 0 ? ` (${prepQueue.length})` : ''}` },
+                    { id: 'analytics', label: '📊 營收與報表' }
+                  ].map((t) => (
+                    <button
+                      key={t.id}
+                      onClick={() => setActiveTab(t.id)}
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
+                        activeTab === t.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </nav>
+                <button
+                  onClick={() => setShowCloseModal(true)}
+                  className="px-3.5 py-2 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold shadow-sm transition"
+                >
+                  下班囉！
+                </button>
+              </div>
+            </header>
+
+            {/* === 點餐收銀 === */}
+            {activeTab === 'pos' && (
+              <div className="flex-1 flex flex-col p-4 gap-4 overflow-y-auto">
+                {/* 活動下拉選單 */}
+                <div className="bg-white/60 backdrop-blur-xl border border-white/80 rounded-3xl p-3 shadow-sm flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-semibold text-slate-600 pl-1">📅 今日活動：</span>
+                    <select
+                      value={currentEvent.id}
+                      onChange={(e) => handleSelectEventById(e.target.value)}
+                      className="px-3.5 py-1.5 rounded-full bg-white border border-slate-200 text-xs font-bold text-slate-800 shadow-sm focus:outline-none"
+                    >
+                      {eventsList.map((ev) => (
+                        <option key={ev.id} value={ev.id}>
+                          {ev.name} (${ev.price}{ev.includeDrink ? ' 含飲' : ' 純票'})
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      onClick={() => {
+                        setEventForm({ id: '', name: '', price: 150, includeDrink: true });
+                        setShowEventConfigModal(true);
+                      }}
+                      className="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-900/5 hover:bg-slate-900/10 text-slate-700"
+                    >
+                      自訂 / 管理活動
+                    </button>
+                  </div>
+                </div>
+
+                <div className={`grid gap-4 flex-1 ${deviceView === 'iphone' ? 'grid-cols-1 pb-24' : 'grid-cols-1 lg:grid-cols-12'}`}>
+                  <div className={`${deviceView === 'iphone' ? '' : 'lg:col-span-7'} flex flex-col gap-4`}>
+                    {/* 人數與自飲切換 */}
+                    <div className="bg-white/65 backdrop-blur-xl border border-white/80 rounded-3xl p-4 shadow-sm flex flex-col gap-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex bg-slate-200/70 p-1 rounded-2xl">
+                          <button onClick={() => handleOrderTypeChange('guest')} className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold ${orderType === 'guest' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}>
+                            👥 客人入場 / 加點
+                          </button>
+                          <button onClick={() => handleOrderTypeChange('self')} className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold ${orderType === 'self' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600'}`}>
+                            🙋‍♂️ 自己人喝 ($0)
+                          </button>
+                        </div>
+                        {orderType === 'guest' && currentEvent.includeDrink && (
+                          <div className="bg-blue-50 border border-blue-200/60 px-3 py-1.5 rounded-2xl text-xs font-bold text-blue-700">
+                            兌換額度：{billSummary.redeemedCount} / {maxRedeemQuota} 杯
+                          </div>
+                        )}
+                      </div>
+
+                      {orderType === 'guest' && (
+                        <div className={`grid grid-cols-1 ${isFightingNight ? 'sm:grid-cols-2' : ''} gap-3`}>
+                          <div className="bg-white/80 border border-slate-200/70 rounded-2xl p-3 flex items-center justify-between">
+                            <div>
+                              <div className="text-xs font-bold">{currentEvent.name} <span className="text-blue-600">${currentEvent.price}/人</span></div>
+                              <div className="text-[11px] text-slate-500">小計 ${headcount * currentEvent.price}</div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <button onClick={() => handleHeadcountChange(-1)} className="w-8 h-8 rounded-full bg-slate-100 font-bold">-</button>
+                              <span className="w-6 text-center font-bold">{headcount}</span>
+                              <button onClick={() => handleHeadcountChange(1)} className="w-8 h-8 rounded-full bg-blue-600 text-white font-bold">+</button>
+                            </div>
+                          </div>
+
+                          {isFightingNight && (
+                            <div className={`rounded-2xl p-3 flex items-center justify-between border ${lateNightCount > 0 ? 'bg-indigo-50 border-indigo-300' : 'bg-white/80 border-slate-200/70'}`}>
+                              <div>
+                                <div className="text-xs font-bold">🌙 22:00 後加收 <span className="text-indigo-600">+$100/人</span></div>
+                                <div className="text-[11px] text-slate-500">快打夜專屬 ・ 小計 +${lateNightCount * 100}</div>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <button onClick={() => setLateNightCount(Math.max(0, lateNightCount - 1))} className="w-8 h-8 rounded-full bg-slate-100 font-bold">-</button>
+                                <span className="w-6 text-center font-bold text-indigo-700">{lateNightCount}</span>
+                                <button onClick={() => setLateNightCount(lateNightCount + 1)} className="w-8 h-8 rounded-full bg-indigo-600 text-white font-bold">+</button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 菜單區 */}
+                    <div className="bg-white/65 backdrop-blur-xl border border-white/80 rounded-3xl p-4 shadow-sm flex-1 flex flex-col gap-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                          {['All', 'Coffee', 'Tea', 'Milk', 'Soda', '餐與甜點'].map((cat) => (
+                            <button
+                              key={cat}
+                              onClick={() => setSelectedCategory(cat)}
+                              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap ${
+                                selectedCategory === cat ? 'bg-slate-900 text-white' : 'bg-white/80 text-slate-600 border border-slate-200/60'
+                              }`}
+                            >
+                              {cat === 'All' ? '全部' : cat}
+                            </button>
+                          ))}
+                        </div>
+                        <input
+                          type="text"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder="🔍 搜尋品項..."
+                          className="w-full sm:w-40 px-3.5 py-1.5 bg-white/80 border border-slate-200/70 rounded-full text-xs"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                        {filteredMenu.map((item) => {
+                          const itemCartEntries = cart.filter((c) => c.id === item.id);
+                          const totalSelected = itemCartEntries.length;
+                          const hotCount = itemCartEntries.filter((c) => c.temp === 'hot').length;
+                          const icedCount = itemCartEntries.filter((c) => c.temp === 'iced').length;
+
+                          // 語意框色判斷
+                          let cardStyle = 'bg-white/85 border-white/90';
+                          let badgeStyle = 'bg-slate-700 text-white';
+                          if (totalSelected > 0) {
+                            const hasSelf = itemCartEntries.some((c) => c.chargeMode === 'self');
+                            const hasAddon = itemCartEntries.some((c) => c.chargeMode === 'addon');
+                            const hasSurcharge = itemCartEntries.some((c) => c.chargeMode === 'redeem' && c.basePrice > 150);
+                            if (hasSelf) {
+                              cardStyle = 'bg-slate-100/90 border-2 border-dashed border-indigo-400';
+                              badgeStyle = 'bg-indigo-600 text-white';
+                            } else if (hasAddon) {
+                              cardStyle = 'bg-indigo-50/90 border-2 border-indigo-500';
+                              badgeStyle = 'bg-indigo-600 text-white';
+                            } else if (hasSurcharge) {
+                              cardStyle = 'bg-amber-50/90 border-2 border-amber-500';
+                              badgeStyle = 'bg-amber-500 text-white';
+                            } else {
+                              cardStyle = 'bg-emerald-50/90 border-2 border-emerald-500';
+                              badgeStyle = 'bg-emerald-600 text-white';
+                            }
+                          }
+
+                          return (
+                            <div
+                              key={item.id}
+                              className={`relative backdrop-blur-md rounded-2xl p-3 shadow-sm flex flex-col justify-between min-h-[118px] transition-all ${cardStyle}`}
+                            >
+                              {totalSelected > 0 && (
+                                <span className={`absolute -top-2 -right-2 px-2 py-0.5 rounded-full text-[10px] font-bold shadow-sm ${badgeStyle}`}>
+                                  已選 {totalSelected}
+                                </span>
+                              )}
+
+                              <div className="flex items-center gap-1">
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">
+                                  {item.category}
+                                </span>
+                                {item.isNew && (
+                                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-orange-500 text-white">
+                                    NEW
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="my-2">
+                                <h3 className="font-bold text-slate-900 text-sm">{item.name}</h3>
+                                <span className="text-[10px] text-slate-400">成本 ${item.cost}</span>
+                              </div>
+
+                              <div className="flex gap-1.5 pt-1 border-t border-slate-200/60">
+                                {item.hotPrice !== null && (
+                                  hotCount > 0 ? (
+                                    <div className="flex-1 flex items-center justify-between bg-rose-100 text-rose-800 rounded-xl px-1 py-1 text-[11px] font-bold">
+                                      <button onClick={() => decrementFromCartByProductTemp(item.id, 'hot')} className="w-5 h-5 rounded-lg bg-white text-rose-700 font-bold">-</button>
+                                      <span>{item.isFood ? '' : '熱'}{hotCount}</span>
+                                      <button onClick={() => addToCart(item, 'hot')} className="w-5 h-5 rounded-lg bg-rose-500 text-white font-bold">+</button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => addToCart(item, 'hot')}
+                                      className="flex-1 py-1.5 px-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px] flex items-center justify-center gap-1 transition"
+                                    >
+                                      <span className="w-2 h-2 rounded-full bg-rose-500"></span>
+                                      {item.isFood ? `$${item.hotPrice}` : `熱 $${item.hotPrice}`}
+                                    </button>
+                                  )
+                                )}
+
+                                {item.icedPrice !== null && (
+                                  icedCount > 0 ? (
+                                    <div className="flex-1 flex items-center justify-between bg-sky-100 text-sky-800 rounded-xl px-1 py-1 text-[11px] font-bold">
+                                      <button onClick={() => decrementFromCartByProductTemp(item.id, 'iced')} className="w-5 h-5 rounded-lg bg-white text-sky-700 font-bold">-</button>
+                                      <span>{item.isFood ? '' : '冰'}{icedCount}</span>
+                                      <button onClick={() => addToCart(item, 'iced')} className="w-5 h-5 rounded-lg bg-sky-500 text-white font-bold">+</button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => addToCart(item, 'iced')}
+                                      className="flex-1 py-1.5 px-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 font-bold text-[11px] flex items-center justify-center gap-1 transition"
+                                    >
+                                      <span className="w-2 h-2 rounded-full bg-sky-500"></span>
+                                      {item.isFood ? `$${item.icedPrice}` : `冰 $${item.icedPrice}`}
+                                    </button>
+                                  )
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 右欄：客人辨識與結帳清單 */}
+                  {deviceView !== 'iphone' && (
+                    <div className="lg:col-span-5 flex flex-col gap-4">
+                      <div className="bg-white/75 backdrop-blur-2xl border border-white/90 rounded-3xl p-4 shadow-sm flex flex-col h-full justify-between gap-4">
+                        <div className="bg-slate-50/90 border border-slate-200/70 rounded-2xl p-3 flex flex-col gap-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-slate-700">🏷️ 客人座位辨識</span>
+                            <span className="text-xs font-bold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full">
+                              {currentGuestLabel}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {LOCATION_TAGS.map((loc) => (
+                              <button key={loc} onClick={() => toggleTag(loc, selectedLocTags, setSelectedLocTags)} className={`px-2 py-0.5 rounded-full text-[11px] ${selectedLocTags.includes(loc) ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border'}`}>
+                                {loc}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {APPEARANCE_TAGS.map((app) => (
+                              <button key={app} onClick={() => toggleTag(app, selectedAppTags, setSelectedAppTags)} className={`px-2 py-0.5 rounded-full text-[11px] ${selectedAppTags.includes(app) ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 border'}`}>
+                                {app}
+                              </button>
+                            ))}
+                          </div>
+                          <input
+                            type="text"
+                            value={customGuestName}
+                            onChange={(e) => setCustomGuestName(e.target.value)}
+                            placeholder="熟客暱稱 / 備註..."
+                            className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs"
+                          />
+                        </div>
+
+                        <div className="flex-1 overflow-y-auto max-h-[280px] space-y-2 pr-1">
+                          {cart.length === 0 ? (
+                            <div className="h-36 flex items-center justify-center text-slate-400 text-xs border border-dashed border-slate-200 rounded-2xl">
+                              點選左側品項加入訂單
+                            </div>
+                          ) : (
+                            cart.map((item) => {
+                              const surcharge = item.chargeMode === 'redeem' && item.basePrice > 150 ? item.basePrice - 150 : 0;
+                              return (
+                                <div key={item.cartId} className="bg-white/90 border border-slate-200/70 rounded-2xl p-2.5 space-y-2">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-1.5">
+                                      {!item.isFood && <span className={`w-2 h-2 rounded-full ${item.temp === 'hot' ? 'bg-rose-500' : 'bg-sky-500'}`}></span>}
+                                      <span className="font-bold text-xs">{item.name}</span>
+                                      {!item.isFood && <span className="text-[10px] text-slate-400">({item.temp === 'hot' ? '熱' : '冰'})</span>}
+                                    </div>
+                                    <div className="flex items-center gap-1.5">
+                                      <button
+                                        onClick={() => cycleItemChargeMode(item.cartId)}
+                                        className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                          item.chargeMode === 'redeem'
+                                            ? surcharge > 0
+                                              ? 'bg-amber-500/20 text-amber-800'
+                                              : 'bg-emerald-500/15 text-emerald-700'
+                                            : item.chargeMode === 'self'
+                                            ? 'bg-slate-200 text-slate-700'
+                                            : 'bg-indigo-500/15 text-indigo-700'
+                                        }`}
+                                      >
+                                        {item.chargeMode === 'redeem'
+                                          ? surcharge > 0
+                                            ? `兌換補差 +$${surcharge}`
+                                            : '兌換 $0'
+                                          : item.chargeMode === 'self'
+                                          ? '自飲 $0'
+                                          : `加點 $${item.basePrice}`}
+                                      </button>
+                                      <button onClick={() => removeFromCart(item.cartId)} className="text-slate-400 hover:text-rose-500 font-bold">✕</button>
+                                    </div>
+                                  </div>
+                                  {!item.isFood && (
+                                    <div className="flex flex-wrap gap-1">
+                                      {(item.temp === 'hot' ? ['熱飲', '溫', '微糖', '無糖'] : ['正常冰', '少冰', '微冰', '去冰', '微糖', '無糖']).map((n) => (
+                                        <button key={n} onClick={() => updateItemNote(item.cartId, n)} className={`px-2 py-0.5 rounded-md text-[10px] ${item.note === n ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                                          {n}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+
+                        <div className="border-t border-slate-200/80 pt-3 space-y-2.5">
+                          <div className="space-y-1 text-xs">
+                            {orderType === 'guest' && (
+                              <>
+                                <div className="flex justify-between text-slate-600">
+                                  <span>入場費 ({currentEvent.name} × {headcount}人)</span>
+                                  <span className="font-semibold">${billSummary.entryFeeTotal}</span>
+                                </div>
+                                {isFightingNight && lateNightCount > 0 && (
+                                  <div className="flex justify-between text-indigo-600">
+                                    <span>22:00 後加收 (× {lateNightCount}人)</span>
+                                    <span>+${billSummary.lateNightFeeTotal}</span>
+                                  </div>
+                                )}
+                                {billSummary.redeemSurchargeTotal > 0 && (
+                                  <div className="flex justify-between text-amber-700 font-medium">
+                                    <span>飲品兌換補差額 (&gt;$150)</span>
+                                    <span>+${billSummary.redeemSurchargeTotal}</span>
+                                  </div>
+                                )}
+                                <div className="flex justify-between text-slate-600">
+                                  <span>加點飲品 / 餐食甜點</span>
+                                  <span className="font-semibold">${billSummary.addonDrinkTotal}</span>
+                                </div>
+                              </>
+                            )}
+                            <div className="flex justify-between items-baseline pt-1 border-t border-slate-200/60">
+                              <span className="font-bold text-sm">應收總金額</span>
+                              <span className="font-extrabold text-2xl text-blue-600">${billSummary.totalAmount}</span>
+                            </div>
+                          </div>
+
+                          {orderType === 'guest' && (
+                            <div className="grid grid-cols-3 gap-1.5">
+                              {['現金', 'LINE Pay', '轉帳'].map((m) => (
+                                <button key={m} onClick={() => setPaymentMethod(m)} className={`py-1.5 rounded-xl text-xs font-semibold border ${paymentMethod === m ? 'bg-blue-50 border-blue-500 text-blue-700' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                  {m}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          <button onClick={openCheckoutConfirm} className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold text-sm shadow-md">
+                            {orderType === 'self' ? `✓ 確認登記自己人喝 ($0)` : `✓ 結帳 $${billSummary.totalAmount} (確認訂單)`}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {deviceView === 'iphone' && (
+                  <div className="fixed bottom-4 left-1/2 -translate-x-1/2 w-[390px] max-w-[92vw] z-30">
+                    <div className="bg-slate-900/90 backdrop-blur-xl text-white rounded-3xl p-3.5 shadow-xl flex items-center justify-between">
+                      <div onClick={() => setMobileCartOpen(true)} className="cursor-pointer">
+                        <div className="text-[11px] text-slate-300">{currentGuestLabel} • {cart.length} 項</div>
+                        <div className="text-lg font-bold">${billSummary.totalAmount}</div>
+                      </div>
+                      <div className="flex gap-2">
+                        <button onClick={() => setMobileCartOpen(true)} className="px-3 py-2 rounded-xl bg-white/15 text-xs font-semibold">明細</button>
+                        <button onClick={openCheckoutConfirm} className="px-4 py-2 rounded-xl bg-blue-500 font-bold text-xs">結帳</button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* === 待出餐看板 === */}
+            {activeTab === 'queue' && (
+              <div className="flex-1 p-4 space-y-4 overflow-y-auto">
+                <div className="bg-white/65 backdrop-blur-xl border border-white/80 rounded-3xl p-4 shadow-sm flex items-center justify-between">
+                  <h2 className="font-bold text-base">🔔 待出餐看板</h2>
+                  <span className="px-3 py-1 rounded-full bg-amber-500/15 text-amber-800 font-bold text-xs">待製作：{prepQueue.length} 單</span>
+                </div>
+                {prepQueue.length === 0 ? (
+                  <div className="bg-white/50 rounded-3xl p-12 text-center text-slate-500 text-sm">目前所有餐點與飲品皆已送達！</div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {prepQueue.map((q) => (
+                      <div key={q.id} className="bg-white/80 border border-white/90 rounded-3xl p-4 shadow-sm flex flex-col justify-between gap-3">
+                        <div>
+                          <div className="flex items-center justify-between pb-2 border-b border-slate-200/70">
+                            <span className="px-2.5 py-1 rounded-xl bg-blue-600 text-white font-bold text-xs">{q.guestIdentifier}</span>
+                            <span className="text-[11px] text-slate-400">🕒 {q.time}</span>
+                          </div>
+                          <div className="divide-y divide-slate-100 my-2">
+                            {q.items.map((item, idx) => (
+                              <div key={idx} className="py-2 flex items-center gap-2 cursor-pointer" onClick={() => toggleQueueItemDone(q.id, idx)}>
+                                <div className={`w-5 h-5 rounded-full border flex items-center justify-center text-xs ${item.done ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-300 bg-white'}`}>
+                                  {item.done ? '✓' : ''}
+                                </div>
+                                <div>
+                                  <div className={`text-sm font-bold ${item.done ? 'line-through text-slate-400' : 'text-slate-800'}`}>{item.name}</div>
+                                  <div className="text-[11px] text-slate-500">{item.note}</div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                        <button onClick={() => completeQueueCard(q.id)} className="w-full py-2.5 rounded-2xl bg-emerald-500 text-white font-bold text-xs">
+                          ✓ 已端給客人
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* === 營收與報表 === */}
+            {activeTab === 'analytics' && (
+              <div className="flex-1 p-4 space-y-4 overflow-y-auto">
+                <div className="bg-white/65 border border-white/80 rounded-3xl p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex bg-slate-200/70 p-1 rounded-2xl">
+                    {[{ id: 'day', label: '今日' }, { id: 'month', label: '本月' }, { id: 'year', label: '年度' }].map((p) => (
+                      <button key={p.id} onClick={() => setReportPeriod(p.id)} className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold ${reportPeriod === p.id ? 'bg-white shadow-sm' : 'text-slate-600'}`}>
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex gap-2">
+                    <button onClick={() => exportCSV('events')} className="px-3.5 py-2 rounded-2xl bg-blue-600 text-white text-xs font-semibold">⬇ 匯出活動總表 CSV</button>
+                    <button onClick={() => exportCSV('orders')} className="px-3.5 py-2 rounded-2xl bg-slate-900 text-white text-xs font-semibold">⬇ 匯出訂單明細 CSV</button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="bg-white/75 rounded-3xl p-4 shadow-sm">
+                    <span className="text-xs text-slate-500">營業總收入</span>
+                    <div className="text-2xl font-extrabold mt-1">${financialStats.grossRevenue.toLocaleString()}</div>
+                  </div>
+                  <div className="bg-white/75 rounded-3xl p-4 shadow-sm">
+                    <span className="text-xs text-slate-500">總成本支出</span>
+                    <div className="text-2xl font-extrabold text-rose-600 mt-1">-${financialStats.totalCost.toLocaleString()}</div>
+                  </div>
+                  <div className="bg-white/75 rounded-3xl p-4 shadow-sm">
+                    <span className="text-xs text-slate-500">自己人喝成本 ({financialStats.selfDrinkCount}杯)</span>
+                    <div className="text-2xl font-extrabold text-indigo-600 mt-1">${financialStats.selfDrinkCost.toLocaleString()}</div>
+                  </div>
+                  <div className="bg-gradient-to-br from-blue-600 to-indigo-600 text-white rounded-3xl p-4 shadow-md">
+                    <span className="text-xs text-blue-100">實質淨利潤</span>
+                    <div className="text-2xl font-extrabold mt-1">${financialStats.netProfit.toLocaleString()}</div>
+                  </div>
+                </div>
+
+                <form onSubmit={handleAddExpense} className="bg-white/75 rounded-3xl p-4 shadow-sm grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  <select value={newExpense.category} onChange={(e) => setNewExpense({ ...newExpense, category: e.target.value })} className="px-3 py-2 rounded-xl bg-white border text-xs">
+                    <option value="食材進貨">食材進貨</option>
+                    <option value="活動支出">活動支出</option>
+                    <option value="固定店租水電">店租水電</option>
+                  </select>
+                  <input type="text" value={newExpense.eventName} onChange={(e) => setNewExpense({ ...newExpense, eventName: e.target.value })} placeholder="歸屬活動" className="px-3 py-2 rounded-xl bg-white border text-xs" />
+                  <input type="text" value={newExpense.title} onChange={(e) => setNewExpense({ ...newExpense, title: e.target.value })} placeholder="項目說明" className="px-3 py-2 rounded-xl bg-white border text-xs" />
+                  <input type="number" value={newExpense.amount} onChange={(e) => setNewExpense({ ...newExpense, amount: e.target.value })} placeholder="金額 $" className="px-3 py-2 rounded-xl bg-white border text-xs" />
+                  <button type="submit" className="col-span-2 sm:col-span-1 py-2 rounded-xl bg-slate-900 text-white font-semibold text-xs">新增成本</button>
+                </form>
+              </div>
+            )}
+
+            {/* === 今日打卡人員彈窗 === */}
+            {showPunchModal && (
+              <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-md flex items-center justify-center p-4">
+                <div className="bg-white/95 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5 text-center">
+                  <div>
+                    <h2 className="text-xl font-extrabold text-slate-900">今日打卡人員</h2>
+                    <p className="text-xs text-slate-500 mt-1">{getTodayStr()} ・ 目前時間 {getTimeStr()}</p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    {STAFF_LIST.map((s) => {
+                      const active = selectedStaff.includes(s.name);
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => toggleStaffSelect(s.name)}
+                          className={`p-3 rounded-2xl border-2 transition-all flex flex-col items-center gap-2 ${
+                            active ? 'border-blue-600 bg-blue-50/70 shadow-sm' : 'border-slate-200 bg-white hover:border-slate-300'
+                          }`}
+                        >
+                          <div className={`w-16 h-16 rounded-2xl overflow-hidden ${s.bg} flex items-center justify-center`}>
+                            <img
+                              src={s.avatar}
+                              alt={s.name}
+                              onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                              className="w-full h-full object-cover pixelated"
+                            />
+                          </div>
+                          <span className="font-bold text-sm text-slate-800">{s.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    onClick={handlePunchIn}
+                    className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold text-sm shadow-md"
+                  >
+                    上工囉！
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* === 確認訂單彈窗（含現金找零） === */}
+            {showCheckoutModal && (
+              <div onClick={() => setShowCheckoutModal(false)} className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-md flex items-center justify-center p-4">
+                <div onClick={(e) => e.stopPropagation()} className="bg-white/95 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 text-xs">
+                  <h3 className="text-lg font-extrabold text-slate-900">確認訂單</h3>
+                  <div className="bg-slate-50 rounded-2xl p-3 space-y-1">
+                    <div className="flex justify-between"><span className="text-slate-500">客人 / 活動</span><span className="font-bold">{currentGuestLabel}｜{orderType === 'self' ? '內部自飲' : currentEvent.name}</span></div>
+                    {orderType === 'guest' && (
+                      <>
+                        <div className="flex justify-between"><span className="text-slate-500">門票 ({headcount}人)</span><span>${billSummary.entryFeeTotal}</span></div>
+                        {isFightingNight && lateNightCount > 0 && (
+                          <div className="flex justify-between text-indigo-600"><span>22:00 後加收 ({lateNightCount}人)</span><span>+${billSummary.lateNightFeeTotal}</span></div>
+                        )}
+                        {billSummary.redeemSurchargeTotal > 0 && (
+                          <div className="flex justify-between text-amber-700"><span>飲品兌換補差額</span><span>+${billSummary.redeemSurchargeTotal}</span></div>
+                        )}
+                        <div className="flex justify-between"><span className="text-slate-500">加點飲品 / 餐食</span><span>${billSummary.addonDrinkTotal}</span></div>
+                      </>
+                    )}
+                    <div className="flex justify-between items-baseline pt-2 border-t border-slate-200">
+                      <span className="font-bold text-sm">應收總金額</span>
+                      <span className="font-extrabold text-2xl text-blue-600">${billSummary.totalAmount}</span>
+                    </div>
+                  </div>
+
+                  {orderType === 'guest' && paymentMethod === '現金' && (
+                    <div className="space-y-2">
+                      <div className="flex gap-1.5">
+                        {[100, 500, 1000].map((amt) => (
+                          <button key={amt} onClick={() => setCashReceived(String(amt))} className="flex-1 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold">
+                            ${amt}
+                          </button>
+                        ))}
+                      </div>
+                      <input
+                        type="number"
+                        value={cashReceived}
+                        onChange={(e) => setCashReceived(e.target.value)}
+                        placeholder="實收現金金額..."
+                        className="w-full px-3 py-2 rounded-xl border text-sm font-semibold"
+                      />
+                      {cashReceived !== '' && (
+                        <div className="flex justify-between text-sm font-bold text-emerald-700 px-1">
+                          <span>找零</span>
+                          <span>${Math.max(0, Number(cashReceived) - billSummary.totalAmount)}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex gap-2 pt-2">
+                    <button onClick={() => setShowCheckoutModal(false)} className="flex-1 py-3 rounded-2xl bg-slate-100 text-slate-700 font-bold">返回修改</button>
+                    <button onClick={confirmCheckout} className="flex-1 py-3 rounded-2xl bg-blue-600 text-white font-bold">確認送出</button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* === 下班囉！關帳彈窗 === */}
+            {showCloseModal && (
+              <div onClick={() => setShowCloseModal(false)} className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-md flex items-center justify-center p-4">
+                <div onClick={(e) => e.stopPropagation()} className="bg-white/95 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 text-xs">
+                  <h3 className="text-lg font-extrabold text-slate-900">下班囉！今日關帳結算</h3>
+                  <div className="bg-slate-50 rounded-2xl p-3.5 space-y-1.5">
+                    <div className="flex justify-between"><span className="text-slate-500">日期 / 上工時間</span><span className="font-semibold">{todayStr} / {punchInInfo?.time || '-'}</span></div>
+                    <div className="flex justify-between"><span className="text-slate-500">值班人員</span><span className="font-bold">{punchInInfo?.staff?.join('、') || '未打卡'}</span></div>
+                    <div className="flex justify-between"><span className="text-slate-500">今日訂單 / 入場人次</span><span className="font-semibold">{todayOrders.length} 筆 / {todayStats.totalHeadcount} 人</span></div>
+                    <div className="flex justify-between"><span className="text-slate-500">現金 / LINE Pay / 轉帳</span><span>${todayStats.cashTotal} / ${todayStats.linePayTotal} / ${todayStats.transferTotal}</span></div>
+                    <div className="flex justify-between items-baseline pt-2 border-t border-slate-200">
+                      <span className="font-bold text-sm">今日營業總收入</span>
+                      <span className="font-extrabold text-xl text-blue-600">${todayStats.grossRevenue}</span>
+                    </div>
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <button
+                      disabled={isSyncing}
+                      onClick={() => handleCloseDayAndSync(true)}
+                      className="w-full py-3 rounded-2xl bg-blue-600 text-white font-bold"
+                    >
+                      {isSyncing ? '同步中...' : '匯出今日 CSV 並關帳同步'}
+                    </button>
+                    <button
+                      disabled={isSyncing}
+                      onClick={() => handleCloseDayAndSync(false)}
+                      className="w-full py-3 rounded-2xl bg-slate-900 text-white font-bold"
+                    >
+                      直接關帳完成下班
+                    </button>
+                    <button onClick={() => setShowCloseModal(false)} className="w-full py-2 text-slate-500 font-semibold">取消</button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* === 自訂 / 管理活動 Modal === */}
+            {showEventConfigModal && (
+              <div onClick={() => setShowEventConfigModal(false)} className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-md flex items-center justify-center p-4">
+                <div onClick={(e) => e.stopPropagation()} className="bg-white/95 rounded-3xl max-w-md w-full p-6 space-y-4 text-xs max-h-[85vh] overflow-y-auto">
+                  <div className="flex justify-between items-center">
+                    <h3 className="font-bold text-base">管理活動選單</h3>
+                    <button onClick={() => setShowEventConfigModal(false)} className="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+                  </div>
+
+                  <form onSubmit={handleSaveEvent} className="space-y-2.5 bg-slate-50 p-3 rounded-2xl">
+                    <input
+                      type="text"
+                      value={eventForm.name}
+                      onChange={(e) => setEventForm({ ...eventForm, name: e.target.value })}
+                      placeholder="活動名稱（如：讀書會）"
+                      className="w-full px-3 py-2 rounded-xl border text-sm font-semibold"
+                    />
+                    <div className="flex gap-2 items-center">
+                      <input
+                        type="number"
+                        value={eventForm.price}
+                        onChange={(e) => setEventForm({ ...eventForm, price: Number(e.target.value) })}
+                        className="w-28 px-3 py-2 rounded-xl border text-sm font-semibold"
+                      />
+                      <label className="flex items-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          checked={eventForm.includeDrink}
+                          onChange={(e) => setEventForm({ ...eventForm, includeDrink: e.target.checked })}
+                        />
+                        <span>含 $150 飲品兌換</span>
+                      </label>
+                    </div>
+                    <button type="submit" className="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold">
+                      {eventForm.id ? '更新活動' : '新增並加入選單'}
+                    </button>
+                  </form>
+
+                  <div className="space-y-1.5">
+                    {eventsList.map((ev) => (
+                      <div key={ev.id} className="flex items-center justify-between bg-white border rounded-xl p-2.5">
+                        <div className="cursor-pointer" onClick={() => setEventForm(ev)}>
+                          <div className="font-bold">{ev.name} (${ev.price})</div>
+                          <div className="text-[10px] text-slate-400">{ev.includeDrink ? '含飲品兌換' : '純門票'}</div>
+                        </div>
+                        {ev.id !== 'regular' && (
+                          <button onClick={() => handleDeleteEvent(ev.id)} className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 font-bold">
+                            刪除
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* === 手機版購物車抽屜 === */}
+            {deviceView === 'iphone' && mobileCartOpen && (
+              <div onClick={() => setMobileCartOpen(false)} className="fixed inset-0 z-50 bg-slate-900/40 flex items-end justify-center">
+                <div onClick={(e) => e.stopPropagation()} className="bg-white/95 w-full max-w-[430px] rounded-t-3xl p-5 space-y-3 max-h-[80vh] overflow-y-auto">
+                  <div className="flex justify-between items-center">
+                    <span className="font-bold text-sm">{currentGuestLabel}</span>
+                    <button onClick={() => setMobileCartOpen(false)} className="px-2 py-1 bg-slate-100 rounded-full text-xs">✕</button>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {LOCATION_TAGS.map((loc) => (
+                      <button key={loc} onClick={() => toggleTag(loc, selectedLocTags, setSelectedLocTags)} className={`px-2 py-0.5 rounded-full text-[11px] ${selectedLocTags.includes(loc) ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
+                        {loc}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="space-y-2">
+                    {cart.map((item) => (
+                      <div key={item.cartId} className="flex items-center justify-between bg-slate-50 p-2.5 rounded-xl text-xs">
+                        <span className="font-bold">{item.name}{item.isFood ? '' : ` (${item.temp === 'hot' ? '熱' : '冰'})`}</span>
+                        <div className="flex items-center gap-2">
+                          <button onClick={() => cycleItemChargeMode(item.cartId)} className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold">
+                            {item.chargeMode === 'redeem' ? (item.basePrice > 150 ? `補差 +$${item.basePrice - 150}` : '兌換 $0') : item.chargeMode === 'self' ? '自飲 $0' : `+$${item.basePrice}`}
+                          </button>
+                          <button onClick={() => removeFromCart(item.cartId)} className="text-rose-500 font-bold">✕</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <button onClick={openCheckoutConfirm} className="w-full py-3 rounded-2xl bg-blue-600 text-white font-bold text-sm">確認結帳 ${billSummary.totalAmount}</button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
