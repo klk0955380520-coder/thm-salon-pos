@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="聖山POS" />
+  <title>聖山沙龍空間POS機</title>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .pixelated { image-rendering: pixelated; }
+  </style>
+</head>
+<body class="bg-gradient-to-br from-slate-200 via-indigo-50/70 to-rose-50/60 text-slate-800 min-h-screen">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useMemo, useEffect } = React;
+
+    // 貼上部署好的 Google Apps Script 網頁應用程式網址（結尾 /exec）
+    const GOOGLE_SHEET_WEBHOOK_URL = '';
+
+    // 菜單版本號（日後修改預設菜單時，改這個字串即可強制裝置更新）
+    const MENU_VERSION = 'v2026_12_25_final';
+
+    // 打卡人員清單（請將對應的 8-bit 頭像放在同資料夾，或替換為 Base64）
+    const STAFF_LIST = [
+      { id: 'xinjie', name: '心結', bg: 'bg-purple-100', avatar: './avatar-xinjie.jpeg' },
+      { id: 'fendi', name: '芬迪', bg: 'bg-emerald-100', avatar: './avatar-fendi.jpeg' },
+      { id: 'fen', name: '芬', bg: 'bg-sky-100', avatar: './avatar-fen.jpeg' },
+      { id: 'linchuan', name: '林傳', bg: 'bg-orange-100', avatar: './avatar-linchuan.jpeg' }
+    ];
+
+    // 最新完整菜單
+    const INITIAL_MENU = [
+      // === Coffee ===
+      { id: 'c1', name: '冰搖咖啡', category: 'Coffee', hotPrice: null, icedPrice: 120, cost: 35 },
+      { id: 'c_hand', name: '熱手沖', category: 'Coffee', hotPrice: 150, icedPrice: null, cost: 40 },
+      { id: 'c_cola', name: '可樂咖啡', category: 'Coffee', hotPrice: null, icedPrice: 150, cost: 35 },
+      { id: 'c2', name: '咖啡拿鐵', category: 'Coffee', hotPrice: 150, icedPrice: 150, cost: 38 },
+      { id: 'c_cocoa', name: '可可拿鐵', category: 'Coffee', hotPrice: 160, icedPrice: 160, cost: 42 },
+      { id: 'c_caramel', name: '焦糖拿鐵', category: 'Coffee', hotPrice: 160, icedPrice: 160, cost: 42 },
+      { id: 'c_bs', name: '黑糖拿鐵', category: 'Coffee', hotPrice: 160, icedPrice: 160, cost: 42 },
+
+      // === Tea ===
+      { id: 't1', name: '山友紅茶', category: 'Tea', hotPrice: 120, icedPrice: 120, cost: 18 },
+      { id: 't1_milk', name: '山友奶茶', category: 'Tea', hotPrice: 150, icedPrice: 150, cost: 28 },
+      { id: 't2', name: '冬瓜檸檬冰茶', category: 'Tea', hotPrice: null, icedPrice: 90, cost: 20 },
+      { id: 't3', name: '焦糖奶茶', category: 'Tea', hotPrice: 160, icedPrice: 150, cost: 30 },
+      { id: 't_mint', name: '涼去', category: 'Tea', hotPrice: 120, icedPrice: 120, cost: 22, isNew: true },
+      { id: 't_apple', name: '五星好蘋', category: 'Tea', hotPrice: 150, icedPrice: 150, cost: 28, isNew: true },
+      { id: 't_berry', name: '莓果麥香', category: 'Tea', hotPrice: null, icedPrice: 150, cost: 28, isNew: true },
+
+      // === Milk ===
+      { id: 'm1', name: '可可牛奶', category: 'Milk', hotPrice: 160, icedPrice: 150, cost: 32 },
+      { id: 'm2', name: '焦糖牛奶', category: 'Milk', hotPrice: 160, icedPrice: 150, cost: 30 },
+      { id: 'm3', name: '太極牛奶', category: 'Milk', hotPrice: 160, icedPrice: 150, cost: 32 },
+
+      // === Soda ===
+      { id: 's1', name: '柚子氣泡水', category: 'Soda', hotPrice: null, icedPrice: 150, cost: 28 },
+      { id: 's_peach', name: '小桃氣泡水', category: 'Soda', hotPrice: null, icedPrice: 150, cost: 28, isNew: true },
+      { id: 's3', name: '可可可樂', category: 'Soda', hotPrice: null, icedPrice: 60, cost: 15 },
+      { id: 's_cane', name: '進口蔗糖汽水', category: 'Soda', hotPrice: null, icedPrice: 180, cost: 55, isNew: true },
+
+      // === 餐與甜點 ===
+      { id: 'f_curry', name: '咖哩飯', category: '餐與甜點', hotPrice: 150, icedPrice: null, cost: 65, isFood: true },
+      { id: 'f_pudding', name: '黑豆布丁', category: '餐與甜點', hotPrice: null, icedPrice: 30, cost: 12, isFood: true }
+    ];
+
+    const DEFAULT_EVENTS = [
+      { id: 'regular', name: '平日沙龍', price: 150, includeDrink: true },
+      { id: 'movie', name: '電影夜', price: 150, includeDrink: true },
+      { id: 'draw', name: '繪聚', price: 200, includeDrink: true },
+      { id: 'question', name: '疑問聚', price: 200, includeDrink: true },
+      { id: 'music', name: '音樂交流夜', price: 250, includeDrink: true },
+      { id: 'fgc', name: '快打夜', price: 200, includeDrink: true }
+    ];
+
+    const LOCATION_TAGS = ['雙人讀書區', '四人讀書區', '紅沙發區', '單人沙發座', '大沙發區', '竹子雙人座', '電影室'];
+    const APPEARANCE_TAGS = ['戴眼鏡', '戴帽子', '黑衣', '白衣', '淺色衣', '長髮', '短髮', '背背包'];
+
+    const getTodayStr = () => {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+
+    const getTimeStr = () => new Date().toTimeString().slice(0, 5);
+
+    function App() {
+      const [deviceView, setDeviceView] = useState('full');
+      const [activeTab, setActiveTab] = useState('pos');
+
+      // 菜單
+      const [menuItems, setMenuItems] = useState(() => {
+        const savedVer = localStorage.getItem('thm_pos_menu_ver');
+        const saved = localStorage.getItem('thm_pos_menu');
+        if (saved && savedVer === MENU_VERSION) return JSON.parse(saved);
+        localStorage.setItem('thm_pos_menu_ver', MENU_VERSION);
+        localStorage.setItem('thm_pos_menu', JSON.stringify(INITIAL_MENU));
+        return INITIAL_MENU;
+      });
+
+      // 活動清單
+      const [eventsList, setEventsList] = useState(() => {
+        const saved = localStorage.getItem('thm_pos_events');
+        return saved ? JSON.parse(saved) : DEFAULT_EVENTS;
+      });
+
+      // 訂單、支出、待出餐
+      const [orders, setOrders] = useState(() => {
+        const saved = localStorage.getItem('thm_pos_orders');
+        return saved ? JSON.parse(saved) : [];
+      });
+      const [expenses, setExpenses] = useState(() => {
+        const saved = localStorage.getItem('thm_pos_expenses');
+        return saved ? JSON.parse(saved) : [];
+      });
+      const [prepQueue, setPrepQueue] = useState(() => {
+        const saved = localStorage.getItem('thm_pos_queue');
+        return saved ? JSON.parse(saved) : [];
+      });
+
+      // 今日打卡紀錄
+      const [punchInInfo, setPunchInInfo] = useState(() => {
+        const saved = localStorage.getItem('thm_pos_punch');
+        return saved ? JSON.parse(saved) : null;
+      });
+      const [showPunchModal, setShowPunchModal] = useState(() => {
+        const saved = localStorage.getItem('thm_pos_punch');
+        if (!saved) return true;
+        const parsed = JSON.parse(saved);
+        return parsed.date !== getTodayStr();
+      });
+      const [selectedStaff, setSelectedStaff] = useState([]);
+      const [showCloseModal, setShowCloseModal] = useState(false);
+      const [isSyncing, setIsSyncing] = useState(false);
+
+      useEffect(() => { localStorage.setItem('thm_pos_menu', JSON.stringify(menuItems)); }, [menuItems]);
+      useEffect(() => { localStorage.setItem('thm_pos_events', JSON.stringify(eventsList)); }, [eventsList]);
+      useEffect(() => { localStorage.setItem('thm_pos_orders', JSON.stringify(orders)); }, [orders]);
+      useEffect(() => { localStorage.setItem('thm_pos_expenses', JSON.stringify(expenses)); }, [expenses]);
+      useEffect(() => { localStorage.setItem('thm_pos_queue', JSON.stringify(prepQueue)); }, [prepQueue]);
+
+      const [selectedCategory, setSelectedCategory] = useState('All');
+      const [searchQuery, setSearchQuery] = useState('');
+
+      const [currentEvent, setCurrentEvent] = useState(eventsList[0] || DEFAULT_EVENTS[0]);
+      const [showEventConfigModal, setShowEventConfigModal] = useState(false);
+      const [eventForm, setEventForm] = useState({ id: '', name: '', price: 150, includeDrink: true });
+
+      const [orderType, setOrderType] = useState('guest');
+      const [headcount, setHeadcount] = useState(1);
+      const [lateNightCount, setLateNightCount] = useState(0);
+      const [cart, setCart] = useState([]);
+      const [paymentMethod, setPaymentMethod] = useState('現金');
+      const [cashReceived, setCashReceived] = useState('');
+      const [showCheckoutModal, setShowCheckoutModal] = useState(false);
+
+      const [orderCounter, setOrderCounter] = useState(1);
+      const [selectedLocTags, setSelectedLocTags] = useState(['紅沙發區']);
+      const [selectedAppTags, setSelectedAppTags] = useState([]);
+      const [customGuestName, setCustomGuestName] = useState('');
+      const [mobileCartOpen, setMobileCartOpen] = useState(false);
+
+      const [reportPeriod, setReportPeriod] = useState('day');
+      const [newExpense, setNewExpense] = useState({ title: '', amount: '', category: '食材進貨', eventName: '日常營運' });
+
+      const [toastMessage, setToastMessage] = useState(null);
+      const showToast = (msg) => {
+        setToastMessage(msg);
+        setTimeout(() => setToastMessage(null), 2600);
+      };
+
+      const isFightingNight = currentEvent.name === '快打夜';
+
+      // 打卡送出
+      const handlePunchIn = () => {
+        if (selectedStaff.length === 0) {
+          showToast('請至少選擇一位今日打卡人員');
+          return;
+        }
+        const info = {
+          date: getTodayStr(),
+          time: getTimeStr(),
+          staff: selectedStaff
+        };
+        setPunchInInfo(info);
+        localStorage.setItem('thm_pos_punch', JSON.stringify(info));
+        setShowPunchModal(false);
+        showToast(`上工囉！今日值班：${selectedStaff.join('、')}`);
+      };
+
+      const toggleStaffSelect = (name) => {
+        setSelectedStaff((prev) =>
+          prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name]
+        );
+      };
+
+      const resetMenuToLatest = () => {
+        setMenuItems(INITIAL_MENU);
+        localStorage.setItem('thm_pos_menu_ver', MENU_VERSION);
+        showToast('已重置為最新菜單');
+      };
+
+      const currentGuestLabel = useMemo(() => {
+        if (orderType === 'self') {
+          return customGuestName.trim() ? `自己人 (${customGuestName.trim()})` : '自己人喝 ($0 記成本)';
+        }
+        const numPrefix = `#${String(orderCounter).padStart(2, '0')}`;
+        const tagsPart = [...selectedLocTags, ...selectedAppTags].join('・');
+        const namePart = customGuestName.trim() ? `(${customGuestName.trim()})` : '';
+        return [numPrefix, tagsPart, namePart].filter(Boolean).join(' ') || `${numPrefix} 一般客人`;
+      }, [orderType, orderCounter, selectedLocTags, selectedAppTags, customGuestName]);
+
+      const toggleTag = (tag, list, setList) => {
+        setList(list.includes(tag) ? list.filter((t) => t !== tag) : [...list, tag]);
+      };
+
+      const maxRedeemQuota = useMemo(() => {
+        if (orderType === 'self') return 0;
+        return currentEvent.includeDrink ? headcount : 0;
+      }, [orderType, headcount, currentEvent.includeDrink]);
+
+      // 重新分配飲品額度（僅限非餐與甜點可兌換）
+      const recalculateCartModes = (updatedCart, type = orderType, quota = maxRedeemQuota) => {
+        if (type === 'self') {
+          return updatedCart.map((item) => ({ ...item, chargeMode: 'self' }));
+        }
+        let usedQuota = 0;
+        return updatedCart.map((item) => {
+          if (item.isFood) {
+            return { ...item, chargeMode: item.manualOverride ? item.chargeMode : 'addon' };
+          }
+          if (item.manualOverride) {
+            if (item.chargeMode === 'redeem') usedQuota += 1;
+            return item;
+          }
+          if (usedQuota < quota) {
+            usedQuota += 1;
+            return { ...item, chargeMode: 'redeem' };
+          }
+          return { ...item, chargeMode: 'addon' };
+        });
+      };
+
+      const handleSelectEventById = (eventId) => {
+        const found = eventsList.find((e) => e.id === eventId);
+        if (!found) return;
+        setCurrentEvent(found);
+        if (found.name !== '快打夜') setLateNightCount(0);
+        const nextQuota = orderType === 'self' ? 0 : found.includeDrink ? headcount : 0;
+        setCart((prev) => recalculateCartModes(prev, orderType, nextQuota));
+        showToast(`已切換為「${found.name}」($${found.price}/人)`);
+      };
+
+      const handleSaveEvent = (e) => {
+        e.preventDefault();
+        if (!eventForm.name.trim()) return;
+        const nextEvent = {
+          id: eventForm.id || `evt_${Date.now()}`,
+          name: eventForm.name.trim(),
+          price: Number(eventForm.price) || 0,
+          includeDrink: eventForm.includeDrink
+        };
+        setEventsList((prev) => {
+          const exists = prev.some((ev) => ev.id === nextEvent.id);
+          return exists ? prev.map((ev) => (ev.id === nextEvent.id ? nextEvent : ev)) : [...prev, nextEvent];
+        });
+        setCurrentEvent(nextEvent);
+        if (nextEvent.name !== '快打夜') setLateNightCount(0);
+        setEventForm({ id: '', name: '', price: 150, includeDrink: true });
+        showToast(`已儲存活動「${nextEvent.name}」`);
+      };
+
+      const handleDeleteEvent = (id) => {
+        if (id === 'regular') {
+          showToast('預設「平日沙龍」不可刪除');
+          return;
+        }
+        const nextList = eventsList.filter((ev) => ev.id !== id);
+        setEventsList(nextList);
+        if (currentEvent.id === id) {
+          setCurrentEvent(nextList[0] || DEFAULT_EVENTS[0]);
+          setLateNightCount(0);
+        }
+        showToast('已刪除該活動');
+      };
+
+      const handleHeadcountChange = (delta) => {
+        const next = Math.max(0, headcount + delta);
+        setHeadcount(next);
+        const nextQuota = currentEvent.includeDrink ? next : 0;
+        setCart((prev) => recalculateCartModes(prev, orderType, nextQuota));
+      };
+
+      const handleOrderTypeChange = (type) => {
+        setOrderType(type);
+        const nextQuota = type === 'self' ? 0 : currentEvent.includeDrink ? headcount : 0;
+        setCart((prev) => recalculateCartModes(prev.map((i) => ({ ...i, manualOverride: false })), type, nextQuota));
+      };
+
+      const addToCart = (product, temp) => {
+        const chosenTemp = temp || (product.icedPrice !== null ? 'iced' : 'hot');
+        const unitPrice = chosenTemp === 'hot' ? product.hotPrice : product.icedPrice;
+        if (unitPrice === null) return;
+
+        const newItem = {
+          cartId: `${Date.now()}-${Math.random()}`,
+          id: product.id,
+          name: product.name,
+          temp: chosenTemp,
+          isFood: !!product.isFood,
+          basePrice: unitPrice,
+          cost: product.cost,
+          note: product.isFood ? '正常' : chosenTemp === 'hot' ? '熱飲' : '正常冰',
+          chargeMode: product.isFood ? 'addon' : 'redeem',
+          manualOverride: false
+        };
+
+        setCart((prev) => recalculateCartModes([...prev, newItem], orderType, maxRedeemQuota));
+      };
+
+      const decrementFromCartByProductTemp = (productId, temp) => {
+        setCart((prev) => {
+          const idx = [...prev].reverse().findIndex((i) => i.id === productId && i.temp === temp);
+          if (idx === -1) return prev;
+          const actualIdx = prev.length - 1 - idx;
+          const next = prev.filter((_, i) => i !== actualIdx);
+          return recalculateCartModes(next, orderType, maxRedeemQuota);
+        });
+      };
+
+      const cycleItemChargeMode = (cartId) => {
+        setCart((prev) =>
+          prev.map((item) => {
+            if (item.cartId !== cartId) return item;
+            const modes = ['redeem', 'addon', 'self'];
+            const nextMode = modes[(modes.indexOf(item.chargeMode) + 1) % modes.length];
+            return { ...item, chargeMode: nextMode, manualOverride: true };
+          })
+        );
+      };
+
+      const updateItemNote = (cartId, note) => {
+        setCart((prev) => prev.map((item) => (item.cartId === cartId ? { ...item, note } : item)));
+      };
+
+      const removeFromCart = (cartId) => {
+        setCart((prev) => recalculateCartModes(prev.filter((i) => i.cartId !== cartId), orderType, maxRedeemQuota));
+      };
+
+      // 金額計算（超過 $150 補差額，<= $150 不加價）
+      const billSummary = useMemo(() => {
+        const isSelf = orderType === 'self';
+        const entryFeeTotal = isSelf ? 0 : headcount * currentEvent.price;
+        const lateNightFeeTotal = isSelf || !isFightingNight ? 0 : lateNightCount * 100;
+
+        let redeemedCount = 0;
+        let redeemSurchargeTotal = 0;
+        let addonDrinkTotal = 0;
+        let totalDrinkCost = 0;
+        let selfDrinkCount = 0;
+        let selfDrinkCost = 0;
+
+        cart.forEach((item) => {
+          totalDrinkCost += item.cost;
+          if (item.chargeMode === 'redeem') {
+            redeemedCount += 1;
+            if (item.basePrice > 150) {
+              redeemSurchargeTotal += item.basePrice - 150;
+            }
+          } else if (item.chargeMode === 'addon') {
+            addonDrinkTotal += item.basePrice;
+          } else if (item.chargeMode === 'self') {
+            selfDrinkCount += 1;
+            selfDrinkCost += item.cost;
+          }
+        });
+
+        return {
+          entryFeeTotal,
+          lateNightFeeTotal,
+          redeemedCount,
+          redeemSurchargeTotal,
+          addonDrinkTotal,
+          totalDrinkCost,
+          selfDrinkCount,
+          selfDrinkCost,
+          totalAmount: entryFeeTotal + lateNightFeeTotal + redeemSurchargeTotal + addonDrinkTotal
+        };
+      }, [orderType, headcount, currentEvent.price, isFightingNight, lateNightCount, cart]);
+
+      const openCheckoutConfirm = () => {
+        if (orderType === 'guest' && headcount === 0 && lateNightCount === 0 && cart.length === 0) {
+          showToast('請先選擇入場人數或點選品項');
+          return;
+        }
+        if (orderType === 'self' && cart.length === 0) {
+          showToast('請先點選自己人要喝的品項');
+          return;
+        }
+        setCashReceived('');
+        setShowCheckoutModal(true);
+      };
+
+      const confirmCheckout = () => {
+        const timeStr = getTimeStr();
+        const dateStr = getTodayStr();
+
+        const newOrder = {
+          id: `ORD-${Date.now().toString().slice(-4)}`,
+          date: dateStr,
+          timestamp: timeStr,
+          eventName: orderType === 'self' ? '內部自飲' : currentEvent.name,
+          guestIdentifier: currentGuestLabel,
+          headcount: orderType === 'self' ? 0 : headcount,
+          ticketPrice: orderType === 'self' ? 0 : currentEvent.price,
+          lateNightCount: orderType === 'self' || !isFightingNight ? 0 : lateNightCount,
+          lateNightFeeTotal: billSummary.lateNightFeeTotal,
+          entryFeeTotal: billSummary.entryFeeTotal,
+          redeemSurchargeTotal: billSummary.redeemSurchargeTotal,
+          addonDrinkTotal: billSummary.addonDrinkTotal,
+          totalAmount: billSummary.totalAmount,
+          totalCost: billSummary.totalDrinkCost,
+          selfDrinkCount: billSummary.selfDrinkCount,
+          selfDrinkCost: billSummary.selfDrinkCost,
+          paymentMethod: orderType === 'self' ? '內部自飲' : paymentMethod,
+          items: cart.map((i) => ({
+            name: i.isFood ? i.name : `${i.name}(${i.temp === 'hot' ? '熱' : '冰'})`,
+            mode: i.chargeMode,
+            price:
+              i.chargeMode === 'addon'
+                ? i.basePrice
+                : i.chargeMode === 'redeem' && i.basePrice > 150
+                ? i.basePrice - 150
+                : 0,
+            cost: i.cost,
+            note: i.note
+          }))
+        };
+
+        setOrders((prev) => [newOrder, ...prev]);
+
+        if (cart.length > 0) {
+          setPrepQueue((prev) => [{
+            id: `Q-${Date.now().toString().slice(-3)}`,
+            guestIdentifier: currentGuestLabel,
+            eventName: orderType === 'self' ? '自己人喝' : currentEvent.name,
+            time: timeStr,
+            items: cart.map((i) => ({
+              id: i.id,
+              name: i.isFood ? i.name : `${i.name} (${i.temp === 'hot' ? '熱' : '冰'})`,
+              note: i.note,
+              done: false
+            }))
+          }, ...prev]);
+        }
+
+        if (orderType === 'guest') setOrderCounter((prev) => prev + 1);
+        setCart([]);
+        setHeadcount(1);
+        setLateNightCount(0);
+        setSelectedAppTags([]);
+        setCustomGuestName('');
+        setMobileCartOpen(false);
+        setShowCheckoutModal(false);
+        showToast(`已完成結帳！(${currentGuestLabel} - $${billSummary.totalAmount})`);
+      };
+
+      const toggleQueueItemDone = (queueId, itemIdx) => {
+        setPrepQueue((prev) =>
+          prev.map((q) => q.id !== queueId ? q : {
+            ...q,
+            items: q.items.map((it, idx) => (idx === itemIdx ? { ...it, done: !it.done } : it))
+          })
+        );
+      };
+
+      const completeQueueCard = (queueId) => {
+        setPrepQueue((prev) => prev.filter((q) => q.id !== queueId));
+        showToast('已標記出餐送達！');
+      };
+
+      const filteredMenu = useMemo(() => {
+        return menuItems.filter((item) => {
+          const matchCat = selectedCategory === 'All' || item.category === selectedCategory;
+          const matchSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase());
+          return matchCat && matchSearch;
+        });
+      }, [menuItems, selectedCategory, searchQuery]);
+
+      const todayStr = getTodayStr();
+      const thisMonthPrefix = todayStr.slice(0, 7);
+      const thisYearPrefix = todayStr.slice(0, 4);
+
+      const getStatsForFilter = (targetOrders, targetExpenses) => {
+        let grossRevenue = 0, totalHeadcount = 0, entryRevenue = 0, lateFeeRevenue = 0;
+        let redeemSurchargeRevenue = 0, addonRevenue = 0, drinkIngredientCost = 0;
+        let selfDrinkCount = 0, selfDrinkCost = 0;
+        let cashTotal = 0, linePayTotal = 0, transferTotal = 0;
+        const eventMap = {};
+
+        targetOrders.forEach((o) => {
+          grossRevenue += o.totalAmount;
+          totalHeadcount += o.headcount || 0;
+          entryRevenue += o.entryFeeTotal || 0;
+          lateFeeRevenue += o.lateNightFeeTotal || 0;
+          redeemSurchargeRevenue += o.redeemSurchargeTotal || 0;
+          addonRevenue += o.addonDrinkTotal || 0;
+          drinkIngredientCost += o.totalCost || 0;
+          selfDrinkCount += o.selfDrinkCount || 0;
+          selfDrinkCost += o.selfDrinkCost || 0;
+
+          if (o.paymentMethod === '現金') cashTotal += o.totalAmount;
+          else if (o.paymentMethod === 'LINE Pay') linePayTotal += o.totalAmount;
+          else if (o.paymentMethod === '轉帳') transferTotal += o.totalAmount;
+
+          const key = `${o.date}_${o.eventName}`;
+          if (!eventMap[key]) {
+            eventMap[key] = {
+              date: o.date, eventName: o.eventName, headcount: 0,
+              entryRevenue: 0, lateFeeRevenue: 0, redeemSurchargeRevenue: 0,
+              addonRevenue: 0, totalRevenue: 0, drinkCost: 0
+            };
+          }
+          eventMap[key].headcount += o.headcount || 0;
+          eventMap[key].entryRevenue += o.entryFeeTotal || 0;
+          eventMap[key].lateFeeRevenue += o.lateNightFeeTotal || 0;
+          eventMap[key].redeemSurchargeRevenue += o.redeemSurchargeTotal || 0;
+          eventMap[key].addonRevenue += o.addonDrinkTotal || 0;
+          eventMap[key].totalRevenue += o.totalAmount || 0;
+          eventMap[key].drinkCost += o.totalCost || 0;
+        });
+
+        const manualExpenseTotal = targetExpenses.reduce((acc, cur) => acc + cur.amount, 0);
+        const totalCost = drinkIngredientCost + manualExpenseTotal;
+        return {
+          grossRevenue, totalHeadcount, entryRevenue, lateFeeRevenue, redeemSurchargeRevenue,
+          addonRevenue, drinkIngredientCost, selfDrinkCount, selfDrinkCost,
+          cashTotal, linePayTotal, transferTotal, manualExpenseTotal,
+          totalCost, netProfit: grossRevenue - totalCost,
+          eventSummaryList: Object.values(eventMap)
+        };
+      };
+
+      const filteredOrders = useMemo(() => orders.filter((o) => {
+        if (reportPeriod === 'day') return o.date === todayStr;
+        if (reportPeriod === 'month') return o.date.startsWith(thisMonthPrefix);
+        return o.date.startsWith(thisYearPrefix);
+      }), [orders, reportPeriod, todayStr, thisMonthPrefix, thisYearPrefix]);
+
+      const filteredExpenses = useMemo(() => expenses.filter((e) => {
+        if (reportPeriod === 'day') return e.date === todayStr;
+        if (reportPeriod === 'month') return e.date.startsWith(thisMonthPrefix);
+        return e.date.startsWith(thisYearPrefix);
+      }), [expenses, reportPeriod, todayStr, thisMonthPrefix, thisYearPrefix]);
+
+      const financialStats = useMemo(() => getStatsForFilter(filteredOrders, filteredExpenses), [filteredOrders, filteredExpenses]);
+      const todayOrders = useMemo(() => orders.filter((o) => o.date === todayStr), [orders, todayStr]);
+      const todayExpenses = useMemo(() => expenses.filter((e) => e.date === todayStr), [expenses, todayStr]);
+      const todayStats = useMemo(() => getStatsForFilter(todayOrders, todayExpenses), [todayOrders, todayExpenses]);
+
+      const handleAddExpense = (e) => {
+        e.preventDefault();
+        if (!newExpense.title || !newExpense.amount) return;
+        setExpenses((prev) => [{
+          id: `EXP-${Date.now().toString().slice(-4)}`,
+          date: getTodayStr(),
+          category: newExpense.category,
+          title: newExpense.title,
+          amount: Number(newExpense.amount),
+          eventName: newExpense.eventName
+        }, ...prev]);
+        setNewExpense({ title: '', amount: '', category: '食材進貨', eventName: '日常營運' });
+        showToast('已登錄成本支出');
+      };
+
+      const exportCSV = (type = 'orders', targetOrders = filteredOrders, targetStats = financialStats) => {
+        let csvContent = '\uFEFF';
+        if (type === 'events') {
+          csvContent += '日期,活動/營業主題,入場總人數,基本門票收入,22:00後加收收入,飲品兌換補差額,加點收入,該場總營收,食材成本,毛利\n';
+          targetStats.eventSummaryList.forEach((ev) => {
+            csvContent += `${ev.date},${ev.eventName},${ev.headcount},${ev.entryRevenue},${ev.lateFeeRevenue},${ev.redeemSurchargeRevenue},${ev.addonRevenue},${ev.totalRevenue},${ev.drinkCost},${ev.totalRevenue - ev.drinkCost}\n`;
+          });
+        } else {
+          csvContent += '單號,日期,時間,活動主題,客人辨識特徵,入場人數,門票收入,22:00後加收,飲品兌換補差額,加點收入,總收款金額,食材成本,自飲杯數,自飲成本,付款方式,明細\n';
+          targetOrders.forEach((o) => {
+            const itemStr = o.items.map((i) => `${i.name}[${i.mode === 'redeem' ? '兌換' : i.mode === 'self' ? '自飲' : '加點'}]`).join(' / ');
+            csvContent += `${o.id},${o.date},${o.timestamp},${o.eventName},"${o.guestIdentifier}",${o.headcount},${o.entryFeeTotal},${o.lateNightFeeTotal},${o.redeemSurchargeTotal || 0},${o.addonDrinkTotal},${o.totalAmount},${o.totalCost},${o.selfDrinkCount},${o.selfDrinkCost},${o.paymentMethod},"${itemStr}"\n`;
+          });
+        }
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.setAttribute('download', `聖山POS報表_${type}_${todayStr}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        showToast('已匯出 CSV 報表檔案');
+      };
+
+      const handleCloseDayAndSync = async (alsoExportCsv = false) => {
+        if (alsoExportCsv) {
+          exportCSV('orders', todayOrders, todayStats);
+        }
+        if (GOOGLE_SHEET_WEBHOOK_URL) {
+          setIsSyncing(true);
+          try {
+            const payload = {
+              summary: {
+                date: todayStr,
+                closeTime: getTimeStr(),
+                staff: punchInInfo?.staff?.join('、') || '未打卡',
+                punchInTime: punchInInfo?.time || '-',
+                eventName: currentEvent.name,
+                totalOrders: todayOrders.length,
+                totalHeadcount: todayStats.totalHeadcount,
+                entryRevenue: todayStats.entryRevenue,
+                lateFeeRevenue: todayStats.lateFeeRevenue,
+                redeemSurchargeRevenue: todayStats.redeemSurchargeRevenue,
+                addonRevenue: todayStats.addonRevenue,
+                grossRevenue: todayStats.grossRevenue,
+                cashTotal: todayStats.cashTotal,
+                linePayTotal: todayStats.linePayTotal,
+                transferTotal: todayStats.transferTotal,
+                drinkCost: todayStats.drinkIngredientCost,
+                selfDrinkCount: todayStats.selfDrinkCount,
+                selfDrinkCost: todayStats.selfDrinkCost,
+                manualExpenseTotal: todayStats.manualExpenseTotal,
+                netProfit: todayStats.netProfit
+              },
+              orders: todayOrders,
+              expenses: todayExpenses
+            };
+            await fetch(GOOGLE_SHEET_WEBHOOK_URL, {
+              method: 'POST',
+              mode: 'no-cors',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify(payload)
+            });
+            showToast('已關帳並同步至 Google 試算表！');
+          } catch (err) {
+            showToast('同步失敗，請先確認 Webhook 網址與網路');
+          } finally {
+            setIsSyncing(false);
+          }
+        } else {
+          showToast('今日已完成關帳（尚未設定 Google 試算表網址）');
+        }
+        setShowCloseModal(false);
+      };
+
+      const containerStyle =
+        deviceView === 'iphone'
+          ? 'max-w-[430px] mx-auto my-4 rounded-[44px] border-[10px] border-slate-900 shadow-2xl overflow-hidden min-h-[840px]'
+          : deviceView === 'ipad'
+          ? 'max-w
