@@ -31,7 +31,7 @@
     const { useState, useMemo, useEffect } = React;
 
     const GOOGLE_SHEET_WEBHOOK_URL = 'https://script.google.com/macros/s/AKfycbwmJhCeS4AKM14pgeMxELorqeKCHnvGURaTRoSAJRkAlyZJcLOHrK5obeSPlfHHGizMjQ/exec';
-    const MENU_VERSION = 'v2026_12_25_no_linepay_orders';
+    const MENU_VERSION = 'v2026_12_26_event_curry_no_all';
 
     const STAFF_LIST = [
       { id: 'xinjie', name: '心結', bg: 'bg-purple-100', avatar: './avatar-xinjie.jpeg' },
@@ -67,14 +67,15 @@
     ];
 
     const DEFAULT_EVENTS = [
-      { id: 'regular', name: '平日沙龍', price: 150, includeDrink: true },
-      { id: 'movie', name: '電影夜', price: 150, includeDrink: true },
-      { id: 'draw', name: '繪聚', price: 200, includeDrink: true },
-      { id: 'question', name: '疑問聚', price: 200, includeDrink: true },
-      { id: 'music', name: '音樂交流夜', price: 250, includeDrink: true },
-      { id: 'fgc', name: '快打夜', price: 200, includeDrink: true }
+      { id: 'regular', name: '平日沙龍', price: 150, includeDrink: true, includeCurry: false },
+      { id: 'movie', name: '電影夜', price: 150, includeDrink: true, includeCurry: false },
+      { id: 'draw', name: '繪聚', price: 200, includeDrink: true, includeCurry: false },
+      { id: 'question', name: '疑問聚', price: 200, includeDrink: true, includeCurry: false },
+      { id: 'music', name: '音樂交流夜', price: 250, includeDrink: true, includeCurry: false },
+      { id: 'fgc', name: '快打夜', price: 200, includeDrink: true, includeCurry: false }
     ];
 
+    const MENU_CATEGORIES = ['Coffee', 'Tea', 'Milk', 'Soda', '餐與甜點'];
     const LOCATION_TAGS = ['雙人讀書區', '四人讀書區', '紅沙發區', '單人沙發座', '大沙發區', '竹子雙人座', '電影室'];
     const APPEARANCE_TAGS = ['戴眼鏡', '戴帽子', '黑衣', '白衣', '淺色衣', '長髮', '短髮', '背背包'];
 
@@ -105,7 +106,8 @@
 
       const [eventsList, setEventsList] = useState(() => {
         const saved = localStorage.getItem('thm_pos_events');
-        return saved ? JSON.parse(saved) : DEFAULT_EVENTS;
+        if (!saved) return DEFAULT_EVENTS;
+        return JSON.parse(saved).map((ev) => ({ includeCurry: false, ...ev }));
       });
 
       const [orders, setOrders] = useState(() => {
@@ -156,11 +158,11 @@
       useEffect(() => { localStorage.setItem('thm_pos_expenses', JSON.stringify(expenses)); }, [expenses]);
       useEffect(() => { localStorage.setItem('thm_pos_queue', JSON.stringify(prepQueue)); }, [prepQueue]);
 
-      const [selectedCategory, setSelectedCategory] = useState('All');
+      const [selectedCategory, setSelectedCategory] = useState('Coffee');
       const [searchQuery, setSearchQuery] = useState('');
-      const [currentEvent, setCurrentEvent] = useState(eventsList[0] || DEFAULT_EVENTS[0]);
+      const [currentEvent, setCurrentEvent] = useState(() => ({ includeCurry: false, ...(eventsList[0] || DEFAULT_EVENTS[0]) }));
       const [showEventConfigModal, setShowEventConfigModal] = useState(false);
-      const [eventForm, setEventForm] = useState({ id: '', name: '', price: 150, includeDrink: true });
+      const [eventForm, setEventForm] = useState({ id: '', name: '', price: 150, includeDrink: true, includeCurry: false });
 
       const [orderType, setOrderType] = useState('guest');
       const [headcount, setHeadcount] = useState(1);
@@ -218,18 +220,28 @@
       const toggleTag = (tag, list, setList) => setList(list.includes(tag) ? list.filter((t) => t !== tag) : [...list, tag]);
 
       const maxRedeemQuota = useMemo(() => (orderType === 'self' ? 0 : currentEvent.includeDrink ? headcount : 0), [orderType, headcount, currentEvent.includeDrink]);
+      const maxCurryQuota = useMemo(() => (orderType === 'self' ? 0 : currentEvent.includeCurry ? headcount : 0), [orderType, headcount, currentEvent.includeCurry]);
 
-      const recalculateCartModes = (updatedCart, type = orderType, quota = maxRedeemQuota) => {
+      const recalculateCartModes = (updatedCart, type = orderType, drinkQuota = maxRedeemQuota, curryQuota = maxCurryQuota) => {
         if (type === 'self') return updatedCart.map((item) => ({ ...item, chargeMode: 'self' }));
-        let usedQuota = 0;
+        let usedDrinkQuota = 0;
+        let usedCurryQuota = 0;
         return updatedCart.map((item) => {
-          if (item.isFood) return { ...item, chargeMode: item.manualOverride ? item.chargeMode : 'addon' };
           if (item.manualOverride) {
-            if (item.chargeMode === 'redeem') usedQuota += 1;
+            if (!item.isFood && item.chargeMode === 'redeem') usedDrinkQuota += 1;
+            if (item.id === 'f_curry' && item.chargeMode === 'redeem') usedCurryQuota += 1;
             return item;
           }
-          if (usedQuota < quota) {
-            usedQuota += 1;
+          if (item.id === 'f_curry') {
+            if (usedCurryQuota < curryQuota) {
+              usedCurryQuota += 1;
+              return { ...item, chargeMode: 'redeem' };
+            }
+            return { ...item, chargeMode: 'addon' };
+          }
+          if (item.isFood) return { ...item, chargeMode: 'addon' };
+          if (usedDrinkQuota < drinkQuota) {
+            usedDrinkQuota += 1;
             return { ...item, chargeMode: 'redeem' };
           }
           return { ...item, chargeMode: 'addon' };
@@ -239,10 +251,12 @@
       const handleSelectEventById = (eventId) => {
         const found = eventsList.find((e) => e.id === eventId);
         if (!found) return;
-        setCurrentEvent(found);
-        if (found.name !== '快打夜') setLateNightCount(0);
-        const nextQuota = orderType === 'self' ? 0 : found.includeDrink ? headcount : 0;
-        setCart((prev) => recalculateCartModes(prev, orderType, nextQuota));
+        const normalized = { includeCurry: false, ...found };
+        setCurrentEvent(normalized);
+        if (normalized.name !== '快打夜') setLateNightCount(0);
+        const nextDrinkQuota = orderType === 'self' ? 0 : normalized.includeDrink ? headcount : 0;
+        const nextCurryQuota = orderType === 'self' ? 0 : normalized.includeCurry ? headcount : 0;
+        setCart((prev) => recalculateCartModes(prev, orderType, nextDrinkQuota, nextCurryQuota));
       };
 
       const handleSaveEvent = (e) => {
@@ -252,7 +266,8 @@
           id: eventForm.id || `evt_${Date.now()}`,
           name: eventForm.name.trim(),
           price: Number(eventForm.price) || 0,
-          includeDrink: eventForm.includeDrink
+          includeDrink: eventForm.includeDrink,
+          includeCurry: !!eventForm.includeCurry
         };
         setEventsList((prev) => {
           const exists = prev.some((ev) => ev.id === nextEvent.id);
@@ -260,7 +275,10 @@
         });
         setCurrentEvent(nextEvent);
         if (nextEvent.name !== '快打夜') setLateNightCount(0);
-        setEventForm({ id: '', name: '', price: 150, includeDrink: true });
+        const nextDrinkQuota = orderType === 'self' ? 0 : nextEvent.includeDrink ? headcount : 0;
+        const nextCurryQuota = orderType === 'self' ? 0 : nextEvent.includeCurry ? headcount : 0;
+        setCart((prev) => recalculateCartModes(prev, orderType, nextDrinkQuota, nextCurryQuota));
+        setEventForm({ id: '', name: '', price: 150, includeDrink: true, includeCurry: false });
         showToast(`已儲存活動「${nextEvent.name}」`);
       };
 
@@ -269,7 +287,8 @@
         const nextList = eventsList.filter((ev) => ev.id !== id);
         setEventsList(nextList);
         if (currentEvent.id === id) {
-          setCurrentEvent(nextList[0] || DEFAULT_EVENTS[0]);
+          const fallback = { includeCurry: false, ...(nextList[0] || DEFAULT_EVENTS[0]) };
+          setCurrentEvent(fallback);
           setLateNightCount(0);
         }
       };
@@ -277,14 +296,16 @@
       const handleHeadcountChange = (delta) => {
         const next = Math.max(0, headcount + delta);
         setHeadcount(next);
-        const nextQuota = currentEvent.includeDrink ? next : 0;
-        setCart((prev) => recalculateCartModes(prev, orderType, nextQuota));
+        const nextDrinkQuota = currentEvent.includeDrink ? next : 0;
+        const nextCurryQuota = currentEvent.includeCurry ? next : 0;
+        setCart((prev) => recalculateCartModes(prev, orderType, nextDrinkQuota, nextCurryQuota));
       };
 
       const handleOrderTypeChange = (type) => {
         setOrderType(type);
-        const nextQuota = type === 'self' ? 0 : currentEvent.includeDrink ? headcount : 0;
-        setCart((prev) => recalculateCartModes(prev.map((i) => ({ ...i, manualOverride: false })), type, nextQuota));
+        const nextDrinkQuota = type === 'self' ? 0 : currentEvent.includeDrink ? headcount : 0;
+        const nextCurryQuota = type === 'self' ? 0 : currentEvent.includeCurry ? headcount : 0;
+        setCart((prev) => recalculateCartModes(prev.map((i) => ({ ...i, manualOverride: false })), type, nextDrinkQuota, nextCurryQuota));
       };
 
       const addToCart = (product, temp) => {
@@ -298,7 +319,7 @@
           note: product.isFood ? '正常' : chosenTemp === 'hot' ? '熱飲' : '正常冰',
           chargeMode: product.isFood ? 'addon' : 'redeem', manualOverride: false
         };
-        setCart((prev) => recalculateCartModes([...prev, newItem], orderType, maxRedeemQuota));
+        setCart((prev) => recalculateCartModes([...prev, newItem], orderType, maxRedeemQuota, maxCurryQuota));
       };
 
       const decrementFromCartByProductTemp = (productId, temp) => {
@@ -306,7 +327,7 @@
           const idx = [...prev].reverse().findIndex((i) => i.id === productId && i.temp === temp);
           if (idx === -1) return prev;
           const actualIdx = prev.length - 1 - idx;
-          return recalculateCartModes(prev.filter((_, i) => i !== actualIdx), orderType, maxRedeemQuota);
+          return recalculateCartModes(prev.filter((_, i) => i !== actualIdx), orderType, maxRedeemQuota, maxCurryQuota);
         });
       };
 
@@ -319,23 +340,30 @@
       };
 
       const updateItemNote = (cartId, note) => setCart((prev) => prev.map((item) => (item.cartId === cartId ? { ...item, note } : item)));
-      const removeFromCart = (cartId) => setCart((prev) => recalculateCartModes(prev.filter((i) => i.cartId !== cartId), orderType, maxRedeemQuota));
+      const removeFromCart = (cartId) => setCart((prev) => recalculateCartModes(prev.filter((i) => i.cartId !== cartId), orderType, maxRedeemQuota, maxCurryQuota));
 
       const billSummary = useMemo(() => {
         const isSelf = orderType === 'self';
         const entryFeeTotal = isSelf ? 0 : headcount * currentEvent.price;
         const lateNightFeeTotal = isSelf || !isFightingNight ? 0 : lateNightCount * 100;
-        let redeemedCount = 0, redeemSurchargeTotal = 0, addonDrinkTotal = 0, totalDrinkCost = 0, selfDrinkCount = 0, selfDrinkCost = 0;
+        let redeemedCount = 0, curryRedeemedCount = 0, redeemSurchargeTotal = 0, addonDrinkTotal = 0, totalDrinkCost = 0, selfDrinkCount = 0, selfDrinkCost = 0;
         cart.forEach((item) => {
           totalDrinkCost += item.cost;
           if (item.chargeMode === 'redeem') {
-            redeemedCount += 1;
-            if (item.basePrice > 150) redeemSurchargeTotal += item.basePrice - 150;
+            if (item.id === 'f_curry') {
+              curryRedeemedCount += 1;
+              if (item.basePrice > 150) redeemSurchargeTotal += item.basePrice - 150;
+            } else if (!item.isFood) {
+              redeemedCount += 1;
+              if (item.basePrice > 150) redeemSurchargeTotal += item.basePrice - 150;
+            } else {
+              addonDrinkTotal += item.basePrice;
+            }
           } else if (item.chargeMode === 'addon') addonDrinkTotal += item.basePrice;
           else if (item.chargeMode === 'self') { selfDrinkCount += 1; selfDrinkCost += item.cost; }
         });
         return {
-          entryFeeTotal, lateNightFeeTotal, redeemedCount, redeemSurchargeTotal, addonDrinkTotal,
+          entryFeeTotal, lateNightFeeTotal, redeemedCount, curryRedeemedCount, redeemSurchargeTotal, addonDrinkTotal,
           totalDrinkCost, selfDrinkCount, selfDrinkCost,
           totalAmount: entryFeeTotal + lateNightFeeTotal + redeemSurchargeTotal + addonDrinkTotal
         };
@@ -357,7 +385,7 @@
           originalAmount: order.totalAmount
         });
         setOrderType(isSelf ? 'self' : 'guest');
-        const matchedEvent = eventsList.find((e) => e.name === order.eventName) || eventsList[0] || DEFAULT_EVENTS[0];
+        const matchedEvent = { includeCurry: false, ...(eventsList.find((e) => e.name === order.eventName) || eventsList[0] || DEFAULT_EVENTS[0]) };
         setCurrentEvent(matchedEvent);
         setHeadcount(order.headcount || 0);
         setLateNightCount(order.lateNightCount || 0);
@@ -511,7 +539,7 @@
       };
 
       const filteredMenu = useMemo(() => menuItems.filter((item) => {
-        const matchCat = selectedCategory === 'All' || item.category === selectedCategory;
+        const matchCat = item.category === selectedCategory;
         const matchSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase());
         return matchCat && matchSearch;
       }), [menuItems, selectedCategory, searchQuery]);
@@ -709,7 +737,11 @@
                 <img src="./thm-logo.png" alt="聖山沙龍空間POS機" onError={(e) => { e.currentTarget.style.display = 'none'; }} className="w-11 h-11 rounded-2xl object-cover shadow-md bg-white border border-white" />
                 <div>
                   <h1 className="font-bold text-slate-900 text-base leading-tight">聖山沙龍空間POS機</h1>
-                  <p className="text-[11px] text-slate-500">{currentEvent.includeDrink ? '門票含 $150 飲品兌換 (超過補差額)' : '純門票入場'} ・ 🔴 熱 / 🔵 冰</p>
+                  <p className="text-[11px] text-slate-500">
+                    {currentEvent.includeDrink ? '門票含 $150 飲品兌換' : '純門票入場'}
+                    {currentEvent.includeCurry ? ' ・ 附咖哩飯' : ''}
+                    {' ・ 🔴 熱 / 🔵 冰'}
+                  </p>
                 </div>
               </div>
 
@@ -743,10 +775,12 @@
                     <span className="text-xs font-semibold text-slate-600 pl-1">📅 今日活動：</span>
                     <select value={currentEvent.id} onChange={(e) => handleSelectEventById(e.target.value)} className="px-3.5 py-1.5 rounded-full bg-white border border-slate-200 text-xs font-bold text-slate-800 shadow-sm focus:outline-none">
                       {eventsList.map((ev) => (
-                        <option key={ev.id} value={ev.id}>{ev.name} (${ev.price}{ev.includeDrink ? ' 含飲' : ' 純票'})</option>
+                        <option key={ev.id} value={ev.id}>
+                          {ev.name} (${ev.price}{ev.includeDrink ? ' 含飲' : ' 純票'}{ev.includeCurry ? '・含咖哩' : ''})
+                        </option>
                       ))}
                     </select>
-                    <button onClick={() => { setEventForm({ id: '', name: '', price: 150, includeDrink: true }); setShowEventConfigModal(true); }} className="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-900/5 hover:bg-slate-900/10 text-slate-700">
+                    <button onClick={() => { setEventForm({ id: '', name: '', price: 150, includeDrink: true, includeCurry: false }); setShowEventConfigModal(true); }} className="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-900/5 hover:bg-slate-900/10 text-slate-700">
                       自訂 / 管理活動
                     </button>
                   </div>
@@ -760,8 +794,15 @@
                           <button onClick={() => handleOrderTypeChange('guest')} className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold ${orderType === 'guest' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}>👥 客人入場 / 加點</button>
                           <button onClick={() => handleOrderTypeChange('self')} className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold ${orderType === 'self' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600'}`}>🙋‍♂️ 自己人喝 ($0)</button>
                         </div>
-                        {orderType === 'guest' && currentEvent.includeDrink && (
-                          <div className="bg-blue-50 border border-blue-200/60 px-3 py-1.5 rounded-2xl text-xs font-bold text-blue-700">兌換額度：{billSummary.redeemedCount} / {maxRedeemQuota} 杯</div>
+                        {orderType === 'guest' && (
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {currentEvent.includeDrink && (
+                              <div className="bg-blue-50 border border-blue-200/60 px-3 py-1.5 rounded-2xl text-xs font-bold text-blue-700">兌換額度：{billSummary.redeemedCount} / {maxRedeemQuota} 杯</div>
+                            )}
+                            {currentEvent.includeCurry && (
+                              <div className="bg-amber-50 border border-amber-200/80 px-3 py-1.5 rounded-2xl text-xs font-bold text-amber-800">咖哩額度：{billSummary.curryRedeemedCount} / {maxCurryQuota} 份</div>
+                            )}
+                          </div>
                         )}
                       </div>
 
@@ -770,7 +811,7 @@
                           <div className="bg-white/80 border border-slate-200/70 rounded-2xl p-3 flex items-center justify-between">
                             <div>
                               <div className="text-xs font-bold">{currentEvent.name} <span className="text-blue-600">${currentEvent.price}/人</span></div>
-                              <div className="text-[11px] text-slate-500">小計 ${headcount * currentEvent.price}</div>
+                              <div className="text-[11px] text-slate-500">小計 ${headcount * currentEvent.price}{currentEvent.includeCurry ? '・含咖哩飯' : ''}</div>
                             </div>
                             <div className="flex items-center gap-2">
                               <button onClick={() => handleHeadcountChange(-1)} className="w-8 h-8 rounded-full bg-slate-100 font-bold">-</button>
@@ -799,9 +840,9 @@
                     <div className="bg-white/65 backdrop-blur-xl border border-white/80 rounded-3xl p-4 shadow-sm flex-1 flex flex-col gap-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                          {['All', 'Coffee', 'Tea', 'Milk', 'Soda', '餐與甜點'].map((cat) => (
+                          {MENU_CATEGORIES.map((cat) => (
                             <button key={cat} onClick={() => setSelectedCategory(cat)} className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap ${selectedCategory === cat ? 'bg-slate-900 text-white' : 'bg-white/80 text-slate-600 border border-slate-200/60'}`}>
-                              {cat === 'All' ? '全部' : cat}
+                              {cat}
                             </button>
                           ))}
                         </div>
@@ -936,7 +977,7 @@
                               <>
                                 <div className="flex justify-between text-slate-600"><span>入場費 ({currentEvent.name} × {headcount}人)</span><span className="font-semibold">${billSummary.entryFeeTotal}</span></div>
                                 {isFightingNight && lateNightCount > 0 && <div className="flex justify-between text-indigo-600"><span>22:00 後加收 (× {lateNightCount}人)</span><span>+${billSummary.lateNightFeeTotal}</span></div>}
-                                {billSummary.redeemSurchargeTotal > 0 && <div className="flex justify-between text-amber-700 font-medium"><span>飲品兌換補差額 (&gt;$150)</span><span>+${billSummary.redeemSurchargeTotal}</span></div>}
+                                {billSummary.redeemSurchargeTotal > 0 && <div className="flex justify-between text-amber-700 font-medium"><span>兌換補差額 (&gt;$150)</span><span>+${billSummary.redeemSurchargeTotal}</span></div>}
                                 <div className="flex justify-between text-slate-600"><span>加點飲品 / 餐食甜點</span><span className="font-semibold">${billSummary.addonDrinkTotal}</span></div>
                               </>
                             )}
@@ -1279,18 +1320,21 @@
                   </div>
                   <form onSubmit={handleSaveEvent} className="space-y-2.5 bg-slate-50 p-3 rounded-2xl">
                     <input type="text" value={eventForm.name} onChange={(e) => setEventForm({ ...eventForm, name: e.target.value })} placeholder="活動名稱（如：讀書會）" className="w-full px-3 py-2 rounded-xl border text-sm font-semibold" />
-                    <div className="flex gap-2 items-center">
+                    <div className="flex flex-wrap gap-3 items-center">
                       <input type="number" value={eventForm.price} onChange={(e) => setEventForm({ ...eventForm, price: Number(e.target.value) })} className="w-28 px-3 py-2 rounded-xl border text-sm font-semibold" />
                       <label className="flex items-center gap-1.5"><input type="checkbox" checked={eventForm.includeDrink} onChange={(e) => setEventForm({ ...eventForm, includeDrink: e.target.checked })} /><span>含 $150 飲品兌換</span></label>
+                      <label className="flex items-center gap-1.5"><input type="checkbox" checked={!!eventForm.includeCurry} onChange={(e) => setEventForm({ ...eventForm, includeCurry: e.target.checked })} /><span>有無附咖哩飯</span></label>
                     </div>
                     <button type="submit" className="w-full py-2.5 rounded-xl bg-blue-600 text-white font-bold">{eventForm.id ? '更新活動' : '新增並加入選單'}</button>
                   </form>
                   <div className="space-y-1.5">
                     {eventsList.map((ev) => (
                       <div key={ev.id} className="flex items-center justify-between bg-white border rounded-xl p-2.5">
-                        <div className="cursor-pointer" onClick={() => setEventForm(ev)}>
+                        <div className="cursor-pointer" onClick={() => setEventForm({ includeCurry: false, ...ev })}>
                           <div className="font-bold">{ev.name} (${ev.price})</div>
-                          <div className="text-[10px] text-slate-400">{ev.includeDrink ? '含飲品兌換' : '純門票'}</div>
+                          <div className="text-[10px] text-slate-400">
+                            {ev.includeDrink ? '含飲品兌換' : '純門票'}・{ev.includeCurry ? '附咖哩飯' : '無附咖哩飯'}
+                          </div>
                         </div>
                         {ev.id !== 'regular' && <button onClick={() => handleDeleteEvent(ev.id)} className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 font-bold">刪除</button>}
                       </div>
