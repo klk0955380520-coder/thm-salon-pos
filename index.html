@@ -30,7 +30,7 @@
   <script type="text/babel">
     const { useState, useMemo, useEffect } = React;
 
-    const GOOGLE_SHEET_WEBHOOK_URL = '';
+    const GOOGLE_SHEET_WEBHOOK_URL = 'https://script.google.com/macros/s/AKfycbwmJhCeS4AKM14pgeMxELorqeKCHnvGURaTRoSAJRkAlyZJcLOHrK5obeSPlfHHGizMjQ/exec';
     const MENU_VERSION = 'v2026_12_25_no_linepay_orders';
 
     const STAFF_LIST = [
@@ -134,11 +134,9 @@
       const [showCloseModal, setShowCloseModal] = useState(false);
       const [isSyncing, setIsSyncing] = useState(false);
 
-      // 橘色編輯模式狀態（防呆：鎖定關帳、顯示原金額與差額）
-      const [editingOrder, setEditingOrder] = useState(null); // { id, date, timestamp, originalAmount, paymentMethod }
+      const [editingOrder, setEditingOrder] = useState(null);
       const [deleteTargetOrder, setDeleteTargetOrder] = useState(null);
 
-      // 補登歷史日期彈窗
       const [showBackfillModal, setShowBackfillModal] = useState(false);
       const [backfillForm, setBackfillForm] = useState({
         date: getYesterdayStr(),
@@ -178,7 +176,7 @@
       const [customGuestName, setCustomGuestName] = useState('');
       const [mobileCartOpen, setMobileCartOpen] = useState(false);
 
-      const [orderDateFilter, setOrderDateFilter] = useState('today'); // 'today' | 'all'
+      const [orderDateFilter, setOrderDateFilter] = useState('today');
       const [reportPeriod, setReportPeriod] = useState('day');
       const [newExpense, setNewExpense] = useState({ title: '', amount: '', category: '食材進貨', eventName: '日常營運' });
 
@@ -478,7 +476,7 @@
         const addonFee = Number(backfillForm.addonDrinkTotal) || 0;
         const total = entryFee + addonFee;
         const record = {
-          id: `补-${Date.now().toString().slice(-4)}`,
+          id: `補-${Date.now().toString().slice(-4)}`,
           date: backfillForm.date,
           timestamp: backfillForm.time || '20:00',
           eventName: backfillForm.eventName || '平日沙龍',
@@ -692,7 +690,6 @@
               </div>
             )}
 
-            {/* 橘色編輯模式固定橫幅（防呆提示） */}
             {editingOrder && (
               <div className="bg-amber-500 text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-bold shadow-sm sticky top-0 z-40">
                 <div className="flex items-center gap-2 flex-wrap">
@@ -739,7 +736,6 @@
               </div>
             </header>
 
-            {/* === 點餐收銀 === */}
             {activeTab === 'pos' && (
               <div className="flex-1 flex flex-col p-4 gap-4 overflow-y-auto">
                 <div className="bg-white/60 backdrop-blur-xl border border-white/80 rounded-3xl p-3 shadow-sm flex flex-wrap items-center justify-between gap-2">
@@ -995,7 +991,6 @@
               </div>
             )}
 
-            {/* === 獨立分頁：🧾 今日訂單（檢視 / 橘色編輯 / 紅色刪除） === */}
             {activeTab === 'orders' && (
               <div className="flex-1 p-4 space-y-4 overflow-y-auto">
                 <div className="bg-white/65 backdrop-blur-xl border border-white/80 rounded-3xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
@@ -1049,7 +1044,6 @@
               </div>
             )}
 
-            {/* === 待出餐看板 === */}
             {activeTab === 'queue' && (
               <div className="flex-1 p-4 space-y-4 overflow-y-auto">
                 <div className="bg-white/65 backdrop-blur-xl border border-white/80 rounded-3xl p-4 shadow-sm flex items-center justify-between">
@@ -1087,7 +1081,6 @@
               </div>
             )}
 
-            {/* === 營收與報表（已移除 LINE Pay） === */}
             {activeTab === 'analytics' && (
               <div className="flex-1 p-4 space-y-4 overflow-y-auto">
                 <div className="bg-white/65 border border-white/80 rounded-3xl p-4 flex flex-wrap items-center justify-between gap-3">
@@ -1134,7 +1127,6 @@
               </div>
             )}
 
-            {/* 紅色防呆刪除確認彈窗 */}
             {deleteTargetOrder && (
               <div onClick={() => setDeleteTargetOrder(null)} className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-md flex items-center justify-center p-4">
                 <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border-2 border-rose-500 space-y-4 text-xs">
@@ -1152,7 +1144,6 @@
               </div>
             )}
 
-            {/* 補登昨日 / 歷史帳款彈窗 */}
             {showBackfillModal && (
               <div onClick={() => setShowBackfillModal(false)} className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-md flex items-center justify-center p-4">
                 <form onClick={(e) => e.stopPropagation()} onSubmit={handleSaveBackfillOrder} className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-3 text-xs">
@@ -1203,7 +1194,6 @@
               </div>
             )}
 
-            {/* 打卡 / 確認訂單 / 關帳 / 活動管理 / 手機抽屜 */}
             {showPunchModal && (
               <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-md flex items-center justify-center p-4">
                 <div className="bg-white/95 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5 text-center">
