@@ -22,16 +22,85 @@
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     .pixelated { image-rendering: pixelated; }
+    button { transition: transform 0.08s ease, background-color 0.15s ease, opacity 0.15s ease; }
+    button:active:not(:disabled) { transform: scale(0.95); }
   </style>
 </head>
 <body class="bg-gradient-to-br from-slate-200 via-indigo-50/70 to-rose-50/60 text-slate-800 min-h-screen">
   <div id="root"></div>
 
   <script type="text/babel">
-    const { useState, useMemo, useEffect } = React;
+    const { useState, useMemo, useEffect, useCallback } = React;
 
     const GOOGLE_SHEET_WEBHOOK_URL = 'https://script.google.com/macros/s/AKfycbwmJhCeS4AKM14pgeMxELorqeKCHnvGURaTRoSAJRkAlyZJcLOHrK5obeSPlfHHGizMjQ/exec';
-    const MENU_VERSION = 'v2026_12_26_event_curry_no_all';
+    const MENU_VERSION = 'v2026_12_26_8bit_sfx';
+
+    // 8-bit 復古遊戲音效引擎（Web Audio API，免外部音檔）
+    let sharedAudioCtx = null;
+    const getAudioCtx = () => {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
+      if (sharedAudioCtx.state === 'suspended') sharedAudioCtx.resume();
+      return sharedAudioCtx;
+    };
+
+    const playTone = (ctx, freq, startOffset, duration, type = 'square', volume = 0.05, slideToFreq = null) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      const startTime = ctx.currentTime + startOffset;
+      osc.frequency.setValueAtTime(freq, startTime);
+      if (slideToFreq) {
+        osc.frequency.exponentialRampToValueAtTime(slideToFreq, startTime + duration);
+      }
+      gain.gain.setValueAtTime(0.0001, startTime);
+      gain.gain.linearRampToValueAtTime(volume, startTime + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(startTime);
+      osc.stop(startTime + duration + 0.02);
+    };
+
+    const triggerRetroSfx = (kind, enabled) => {
+      if (!enabled) return;
+      try {
+        const ctx = getAudioCtx();
+        if (!ctx) return;
+        switch (kind) {
+          case 'add': // 點選品項 / 增加數量
+            playTone(ctx, 587.33, 0, 0.06, 'square', 0.04, 880);
+            break;
+          case 'click': // 切換分類 / 分頁 / 一般按鈕 / 減少
+            playTone(ctx, 440, 0, 0.045, 'triangle', 0.055, 330);
+            break;
+          case 'checkout': // 結帳成功（金幣雙音）
+            playTone(ctx, 987.77, 0, 0.09, 'square', 0.045);
+            playTone(ctx, 1318.51, 0.08, 0.22, 'square', 0.045);
+            break;
+          case 'done': // 出餐完成（上升三連音）
+            playTone(ctx, 523.25, 0, 0.07, 'square', 0.04);
+            playTone(ctx, 659.25, 0.06, 0.07, 'square', 0.04);
+            playTone(ctx, 1046.5, 0.12, 0.16, 'square', 0.04);
+            break;
+          case 'delete': // 刪除 / 作廢 / 放棄修改
+            playTone(ctx, 240, 0, 0.09, 'sawtooth', 0.035, 160);
+            playTone(ctx, 170, 0.09, 0.14, 'sawtooth', 0.035, 110);
+            break;
+          case 'close': // 關帳完成（復古過關小和弦）
+            playTone(ctx, 523.25, 0, 0.1, 'square', 0.035);
+            playTone(ctx, 659.25, 0.09, 0.1, 'square', 0.035);
+            playTone(ctx, 783.99, 0.18, 0.1, 'square', 0.035);
+            playTone(ctx, 1046.5, 0.27, 0.28, 'square', 0.04);
+            break;
+          default:
+            playTone(ctx, 520, 0, 0.04, 'square', 0.03);
+        }
+      } catch (e) {
+        // 忽略自動播放限制或舊瀏覽器錯誤
+      }
+    };
 
     const STAFF_LIST = [
       { id: 'xinjie', name: '心結', bg: 'bg-purple-100', avatar: './avatar-xinjie.jpeg' },
@@ -79,12 +148,13 @@
     const LOCATION_TAGS = ['雙人讀書區', '四人讀書區', '紅沙發區', '單人沙發座', '大沙發區', '竹子雙人座', '電影室'];
     const APPEARANCE_TAGS = ['戴眼鏡', '戴帽子', '黑衣', '白衣', '淺色衣', '長髮', '短髮', '背背包'];
 
+    // 營業日計算：凌晨 05:00 前皆歸屬於前一天的營業日（21:00 / 22:00 / 01:00~03:00 關帳皆算同一天）
     const getTodayStr = () => {
-      const d = new Date();
+      const d = new Date(Date.now() - 5 * 3600 * 1000);
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     };
     const getYesterdayStr = () => {
-      const d = new Date(Date.now() - 86400000);
+      const d = new Date(Date.now() - 5 * 3600 * 1000 - 86400000);
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     };
     const getTimeStr = () => new Date().toTimeString().slice(0, 5);
@@ -94,6 +164,22 @@
     function App() {
       const [deviceView, setDeviceView] = useState('full');
       const [activeTab, setActiveTab] = useState('pos');
+      const [soundEnabled, setSoundEnabled] = useState(() => {
+        const saved = localStorage.getItem('thm_pos_sound');
+        return saved === null ? true : saved === 'true';
+      });
+
+      useEffect(() => {
+        localStorage.setItem('thm_pos_sound', String(soundEnabled));
+      }, [soundEnabled]);
+
+      const playSfx = useCallback((kind) => triggerRetroSfx(kind, soundEnabled), [soundEnabled]);
+
+      const toggleSound = () => {
+        const next = !soundEnabled;
+        setSoundEnabled(next);
+        if (next) triggerRetroSfx('add', true);
+      };
 
       const [menuItems, setMenuItems] = useState(() => {
         const savedVer = localStorage.getItem('thm_pos_menu_ver');
@@ -191,7 +277,11 @@
       const isFightingNight = currentEvent.name === '快打夜';
 
       const handlePunchIn = () => {
-        if (selectedStaff.length === 0) return showToast('請至少選擇一位今日打卡人員');
+        if (selectedStaff.length === 0) {
+          playSfx('delete');
+          return showToast('請至少選擇一位今日打卡人員');
+        }
+        playSfx('done');
         const info = { date: getTodayStr(), time: getTimeStr(), staff: selectedStaff };
         setPunchInInfo(info);
         localStorage.setItem('thm_pos_punch', JSON.stringify(info));
@@ -200,10 +290,12 @@
       };
 
       const toggleStaffSelect = (name) => {
+        playSfx('click');
         setSelectedStaff((prev) => prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name]);
       };
 
       const resetMenuToLatest = () => {
+        playSfx('click');
         setMenuItems(INITIAL_MENU);
         localStorage.setItem('thm_pos_menu_ver', MENU_VERSION);
         showToast('已重置為最新菜單');
@@ -217,7 +309,10 @@
         return [numPrefix, tagsPart, namePart].filter(Boolean).join(' ') || `${numPrefix} 一般客人`;
       }, [orderType, orderCounter, selectedLocTags, selectedAppTags, customGuestName]);
 
-      const toggleTag = (tag, list, setList) => setList(list.includes(tag) ? list.filter((t) => t !== tag) : [...list, tag]);
+      const toggleTag = (tag, list, setList) => {
+        playSfx('click');
+        setList(list.includes(tag) ? list.filter((t) => t !== tag) : [...list, tag]);
+      };
 
       const maxRedeemQuota = useMemo(() => (orderType === 'self' ? 0 : currentEvent.includeDrink ? headcount : 0), [orderType, headcount, currentEvent.includeDrink]);
       const maxCurryQuota = useMemo(() => (orderType === 'self' ? 0 : currentEvent.includeCurry ? headcount : 0), [orderType, headcount, currentEvent.includeCurry]);
@@ -251,6 +346,7 @@
       const handleSelectEventById = (eventId) => {
         const found = eventsList.find((e) => e.id === eventId);
         if (!found) return;
+        playSfx('click');
         const normalized = { includeCurry: false, ...found };
         setCurrentEvent(normalized);
         if (normalized.name !== '快打夜') setLateNightCount(0);
@@ -262,6 +358,7 @@
       const handleSaveEvent = (e) => {
         e.preventDefault();
         if (!eventForm.name.trim()) return;
+        playSfx('done');
         const nextEvent = {
           id: eventForm.id || `evt_${Date.now()}`,
           name: eventForm.name.trim(),
@@ -283,7 +380,11 @@
       };
 
       const handleDeleteEvent = (id) => {
-        if (id === 'regular') return showToast('預設「平日沙龍」不可刪除');
+        if (id === 'regular') {
+          playSfx('delete');
+          return showToast('預設「平日沙龍」不可刪除');
+        }
+        playSfx('delete');
         const nextList = eventsList.filter((ev) => ev.id !== id);
         setEventsList(nextList);
         if (currentEvent.id === id) {
@@ -294,6 +395,7 @@
       };
 
       const handleHeadcountChange = (delta) => {
+        playSfx(delta > 0 ? 'add' : 'click');
         const next = Math.max(0, headcount + delta);
         setHeadcount(next);
         const nextDrinkQuota = currentEvent.includeDrink ? next : 0;
@@ -302,6 +404,7 @@
       };
 
       const handleOrderTypeChange = (type) => {
+        playSfx('click');
         setOrderType(type);
         const nextDrinkQuota = type === 'self' ? 0 : currentEvent.includeDrink ? headcount : 0;
         const nextCurryQuota = type === 'self' ? 0 : currentEvent.includeCurry ? headcount : 0;
@@ -312,6 +415,7 @@
         const chosenTemp = temp || (product.icedPrice !== null ? 'iced' : 'hot');
         const unitPrice = chosenTemp === 'hot' ? product.hotPrice : product.icedPrice;
         if (unitPrice === null) return;
+        playSfx('add');
         const newItem = {
           cartId: `${Date.now()}-${Math.random()}`,
           id: product.id, name: product.name, temp: chosenTemp, isFood: !!product.isFood,
@@ -323,6 +427,7 @@
       };
 
       const decrementFromCartByProductTemp = (productId, temp) => {
+        playSfx('click');
         setCart((prev) => {
           const idx = [...prev].reverse().findIndex((i) => i.id === productId && i.temp === temp);
           if (idx === -1) return prev;
@@ -332,6 +437,7 @@
       };
 
       const cycleItemChargeMode = (cartId) => {
+        playSfx('click');
         setCart((prev) => prev.map((item) => {
           if (item.cartId !== cartId) return item;
           const modes = ['redeem', 'addon', 'self'];
@@ -339,8 +445,15 @@
         }));
       };
 
-      const updateItemNote = (cartId, note) => setCart((prev) => prev.map((item) => (item.cartId === cartId ? { ...item, note } : item)));
-      const removeFromCart = (cartId) => setCart((prev) => recalculateCartModes(prev.filter((i) => i.cartId !== cartId), orderType, maxRedeemQuota, maxCurryQuota));
+      const updateItemNote = (cartId, note) => {
+        playSfx('click');
+        setCart((prev) => prev.map((item) => (item.cartId === cartId ? { ...item, note } : item)));
+      };
+
+      const removeFromCart = (cartId) => {
+        playSfx('delete');
+        setCart((prev) => recalculateCartModes(prev.filter((i) => i.cartId !== cartId), orderType, maxRedeemQuota, maxCurryQuota));
+      };
 
       const billSummary = useMemo(() => {
         const isSelf = orderType === 'self';
@@ -370,13 +483,21 @@
       }, [orderType, headcount, currentEvent.price, isFightingNight, lateNightCount, cart]);
 
       const openCheckoutConfirm = () => {
-        if (orderType === 'guest' && headcount === 0 && lateNightCount === 0 && cart.length === 0) return showToast('請先選擇入場人數或點選品項');
-        if (orderType === 'self' && cart.length === 0) return showToast('請先點選自己人要喝的品項');
+        if (orderType === 'guest' && headcount === 0 && lateNightCount === 0 && cart.length === 0) {
+          playSfx('delete');
+          return showToast('請先選擇入場人數或點選品項');
+        }
+        if (orderType === 'self' && cart.length === 0) {
+          playSfx('delete');
+          return showToast('請先點選自己人要喝的品項');
+        }
+        playSfx('click');
         setCashReceived('');
         setShowCheckoutModal(true);
       };
 
       const startEditOrder = (order) => {
+        playSfx('click');
         const isSelf = order.paymentMethod === '內部自飲';
         setEditingOrder({
           id: order.id,
@@ -419,6 +540,7 @@
       };
 
       const cancelEditOrder = () => {
+        playSfx('delete');
         setEditingOrder(null);
         setCart([]);
         setHeadcount(1);
@@ -428,6 +550,7 @@
       };
 
       const confirmCheckout = () => {
+        playSfx('checkout');
         const isEditing = !!editingOrder;
         const timeStr = isEditing ? editingOrder.timestamp : getTimeStr();
         const dateStr = isEditing ? editingOrder.date : getTodayStr();
@@ -491,6 +614,7 @@
 
       const confirmDeleteOrder = () => {
         if (!deleteTargetOrder) return;
+        playSfx('delete');
         const targetId = deleteTargetOrder.id;
         setOrders((prev) => prev.filter((o) => o.id !== targetId));
         if (editingOrder?.id === targetId) setEditingOrder(null);
@@ -500,6 +624,7 @@
 
       const handleSaveBackfillOrder = (e) => {
         e.preventDefault();
+        playSfx('checkout');
         const entryFee = Number(backfillForm.entryFeeTotal) || 0;
         const addonFee = Number(backfillForm.addonDrinkTotal) || 0;
         const total = entryFee + addonFee;
@@ -529,11 +654,13 @@
       };
 
       const toggleQueueItemDone = (queueId, itemIdx) => {
+        playSfx('add');
         setPrepQueue((prev) => prev.map((q) => q.id !== queueId ? q : {
           ...q, items: q.items.map((it, idx) => (idx === itemIdx ? { ...it, done: !it.done } : it))
         }));
       };
       const completeQueueCard = (queueId) => {
+        playSfx('done');
         setPrepQueue((prev) => prev.filter((q) => q.id !== queueId));
         showToast('已標記出餐送達！');
       };
@@ -616,12 +743,14 @@
       const handleAddExpense = (e) => {
         e.preventDefault();
         if (!newExpense.title || !newExpense.amount) return;
+        playSfx('add');
         setExpenses((prev) => [{ id: `EXP-${Date.now().toString().slice(-4)}`, date: getTodayStr(), category: newExpense.category, title: newExpense.title, amount: Number(newExpense.amount), eventName: newExpense.eventName }, ...prev]);
         setNewExpense({ title: '', amount: '', category: '食材進貨', eventName: '日常營運' });
         showToast('已登錄成本支出');
       };
 
       const exportCSV = (type = 'orders', targetOrders = filteredOrders, targetStats = financialStats) => {
+        playSfx('click');
         let csvContent = '\uFEFF';
         if (type === 'events') {
           csvContent += '日期,活動/營業主題,入場總人數,基本門票收入,22:00後加收收入,飲品兌換補差額,加點收入,該場總營收,食材成本,毛利\n';
@@ -647,7 +776,10 @@
       };
 
       const handleCloseDayAndSync = async (alsoExportCsv = false) => {
-        if (editingOrder) return showToast('請先完成或放棄正在修改的訂單再關帳');
+        if (editingOrder) {
+          playSfx('delete');
+          return showToast('請先完成或放棄正在修改的訂單再關帳');
+        }
         if (alsoExportCsv) exportCSV('orders', todayOrders, todayStats);
         if (GOOGLE_SHEET_WEBHOOK_URL) {
           setIsSyncing(true);
@@ -667,13 +799,16 @@
               orders: todayOrders, expenses: todayExpenses
             };
             await fetch(GOOGLE_SHEET_WEBHOOK_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) });
+            playSfx('close');
             showToast('已關帳並同步至 Google 試算表！');
           } catch (err) {
+            playSfx('delete');
             showToast('同步失敗，請先確認 Webhook 網址與網路');
           } finally {
             setIsSyncing(false);
           }
         } else {
+          playSfx('close');
           showToast('今日已完成關帳（尚未設定 Google 試算表網址）');
         }
         setShowCloseModal(false);
@@ -695,16 +830,23 @@
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
               <span>聖山沙龍空間POS機</span>
               <button onClick={resetMenuToLatest} className="px-2 py-0.5 rounded bg-slate-200 hover:bg-slate-300 text-[10px] font-semibold">重置菜單</button>
-              <button onClick={() => setShowPunchModal(true)} className="px-2 py-0.5 rounded bg-indigo-100 hover:bg-indigo-200 text-indigo-700 text-[10px] font-semibold">
+              <button onClick={() => { playSfx('click'); setShowPunchModal(true); }} className="px-2 py-0.5 rounded bg-indigo-100 hover:bg-indigo-200 text-indigo-700 text-[10px] font-semibold">
                 打卡{punchInInfo?.staff?.length ? ` (${punchInInfo.staff.join('/')})` : ''}
               </button>
-              <button onClick={() => setShowBackfillModal(true)} className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 text-[10px] font-semibold">
+              <button onClick={() => { playSfx('click'); setShowBackfillModal(true); }} className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 text-[10px] font-semibold">
                 + 補登帳款
+              </button>
+              <button
+                onClick={toggleSound}
+                title={soundEnabled ? '點擊靜音' : '點擊開啟 8-bit 音效'}
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border transition ${soundEnabled ? 'bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100' : 'bg-slate-200 border-slate-300 text-slate-500 hover:bg-slate-300'}`}
+              >
+                {soundEnabled ? '🔊 音效開' : '🔇 靜音'}
               </button>
             </div>
             <div className="flex items-center gap-1 bg-slate-200/70 p-1 rounded-full">
               {[{ id: 'full', label: '全螢幕' }, { id: 'ipad', label: 'iPad 雙欄' }, { id: 'iphone', label: 'iPhone 單欄' }].map((v) => (
-                <button key={v.id} onClick={() => setDeviceView(v.id)} className={`px-3 py-1 rounded-full transition-all ${deviceView === v.id ? 'bg-white text-slate-900 shadow-sm font-semibold' : 'text-slate-600'}`}>
+                <button key={v.id} onClick={() => { playSfx('click'); setDeviceView(v.id); }} className={`px-3 py-1 rounded-full transition-all ${deviceView === v.id ? 'bg-white text-slate-900 shadow-sm font-semibold' : 'text-slate-600'}`}>
                   {v.label}
                 </button>
               ))}
@@ -753,14 +895,14 @@
                     { id: 'queue', label: `🔔 待出餐${prepQueue.length > 0 ? ` (${prepQueue.length})` : ''}` },
                     { id: 'analytics', label: '📊 營收與報表' }
                   ].map((t) => (
-                    <button key={t.id} onClick={() => setActiveTab(t.id)} className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${activeTab === t.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}>
+                    <button key={t.id} onClick={() => { playSfx('click'); setActiveTab(t.id); }} className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${activeTab === t.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}>
                       {t.label}
                     </button>
                   ))}
                 </nav>
                 <button
                   disabled={!!editingOrder}
-                  onClick={() => setShowCloseModal(true)}
+                  onClick={() => { playSfx('click'); setShowCloseModal(true); }}
                   className={`px-3.5 py-2 rounded-2xl text-white text-xs font-bold shadow-sm transition ${editingOrder ? 'bg-slate-400 cursor-not-allowed' : 'bg-rose-500 hover:bg-rose-600'}`}
                 >
                   {editingOrder ? '編輯中鎖定關帳' : '下班囉！'}
@@ -780,7 +922,7 @@
                         </option>
                       ))}
                     </select>
-                    <button onClick={() => { setEventForm({ id: '', name: '', price: 150, includeDrink: true, includeCurry: false }); setShowEventConfigModal(true); }} className="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-900/5 hover:bg-slate-900/10 text-slate-700">
+                    <button onClick={() => { playSfx('click'); setEventForm({ id: '', name: '', price: 150, includeDrink: true, includeCurry: false }); setShowEventConfigModal(true); }} className="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-900/5 hover:bg-slate-900/10 text-slate-700">
                       自訂 / 管理活動
                     </button>
                   </div>
@@ -827,9 +969,9 @@
                                 <div className="text-[11px] text-slate-500">快打夜專屬 ・ 小計 +${lateNightCount * 100}</div>
                               </div>
                               <div className="flex items-center gap-2">
-                                <button onClick={() => setLateNightCount(Math.max(0, lateNightCount - 1))} className="w-8 h-8 rounded-full bg-slate-100 font-bold">-</button>
+                                <button onClick={() => { playSfx('click'); setLateNightCount(Math.max(0, lateNightCount - 1)); }} className="w-8 h-8 rounded-full bg-slate-100 font-bold">-</button>
                                 <span className="w-6 text-center font-bold text-indigo-700">{lateNightCount}</span>
-                                <button onClick={() => setLateNightCount(lateNightCount + 1)} className="w-8 h-8 rounded-full bg-indigo-600 text-white font-bold">+</button>
+                                <button onClick={() => { playSfx('add'); setLateNightCount(lateNightCount + 1); }} className="w-8 h-8 rounded-full bg-indigo-600 text-white font-bold">+</button>
                               </div>
                             </div>
                           )}
@@ -841,7 +983,7 @@
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                           {MENU_CATEGORIES.map((cat) => (
-                            <button key={cat} onClick={() => setSelectedCategory(cat)} className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap ${selectedCategory === cat ? 'bg-slate-900 text-white' : 'bg-white/80 text-slate-600 border border-slate-200/60'}`}>
+                            <button key={cat} onClick={() => { playSfx('click'); setSelectedCategory(cat); }} className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap ${selectedCategory === cat ? 'bg-slate-900 text-white' : 'bg-white/80 text-slate-600 border border-slate-200/60'}`}>
                               {cat}
                             </button>
                           ))}
@@ -990,7 +1132,7 @@
                           {orderType === 'guest' && (
                             <div className="grid grid-cols-2 gap-1.5">
                               {['現金', '轉帳'].map((m) => (
-                                <button key={m} onClick={() => setPaymentMethod(m)} className={`py-1.5 rounded-xl text-xs font-semibold border ${paymentMethod === m ? 'bg-blue-50 border-blue-500 text-blue-700' : 'bg-white border-slate-200 text-slate-600'}`}>
+                                <button key={m} onClick={() => { playSfx('click'); setPaymentMethod(m); }} className={`py-1.5 rounded-xl text-xs font-semibold border ${paymentMethod === m ? 'bg-blue-50 border-blue-500 text-blue-700' : 'bg-white border-slate-200 text-slate-600'}`}>
                                   {m}
                                 </button>
                               ))}
@@ -1016,12 +1158,12 @@
                 {deviceView === 'iphone' && (
                   <div className="fixed bottom-4 left-1/2 -translate-x-1/2 w-[390px] max-w-[92vw] z-30">
                     <div className="bg-slate-900/90 backdrop-blur-xl text-white rounded-3xl p-3.5 shadow-xl flex items-center justify-between">
-                      <div onClick={() => setMobileCartOpen(true)} className="cursor-pointer">
+                      <div onClick={() => { playSfx('click'); setMobileCartOpen(true); }} className="cursor-pointer">
                         <div className="text-[11px] text-slate-300">{currentGuestLabel} • {cart.length} 項</div>
                         <div className="text-lg font-bold">${billSummary.totalAmount}</div>
                       </div>
                       <div className="flex gap-2">
-                        <button onClick={() => setMobileCartOpen(true)} className="px-3 py-2 rounded-xl bg-white/15 text-xs font-semibold">明細</button>
+                        <button onClick={() => { playSfx('click'); setMobileCartOpen(true); }} className="px-3 py-2 rounded-xl bg-white/15 text-xs font-semibold">明細</button>
                         <button onClick={openCheckoutConfirm} className={`px-4 py-2 rounded-xl font-bold text-xs ${editingOrder ? 'bg-amber-500' : 'bg-blue-500'}`}>
                           {editingOrder ? '覆蓋修改' : '結帳'}
                         </button>
@@ -1038,11 +1180,11 @@
                   <div className="flex items-center gap-2">
                     <h2 className="font-bold text-base">🧾 今日訂單檢視與修改</h2>
                     <div className="flex bg-slate-200/70 p-1 rounded-2xl text-xs">
-                      <button onClick={() => setOrderDateFilter('today')} className={`px-3 py-1 rounded-xl font-semibold ${orderDateFilter === 'today' ? 'bg-white shadow-sm' : 'text-slate-600'}`}>僅今日 ({todayOrders.length})</button>
-                      <button onClick={() => setOrderDateFilter('all')} className={`px-3 py-1 rounded-xl font-semibold ${orderDateFilter === 'all' ? 'bg-white shadow-sm' : 'text-slate-600'}`}>全部含補登 ({orders.length})</button>
+                      <button onClick={() => { playSfx('click'); setOrderDateFilter('today'); }} className={`px-3 py-1 rounded-xl font-semibold ${orderDateFilter === 'today' ? 'bg-white shadow-sm' : 'text-slate-600'}`}>僅今日 ({todayOrders.length})</button>
+                      <button onClick={() => { playSfx('click'); setOrderDateFilter('all'); }} className={`px-3 py-1 rounded-xl font-semibold ${orderDateFilter === 'all' ? 'bg-white shadow-sm' : 'text-slate-600'}`}>全部含補登 ({orders.length})</button>
                     </div>
                   </div>
-                  <button onClick={() => setShowBackfillModal(true)} className="px-3.5 py-2 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold">
+                  <button onClick={() => { playSfx('click'); setShowBackfillModal(true); }} className="px-3.5 py-2 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold">
                     + 補登昨日 / 歷史帳款
                   </button>
                 </div>
@@ -1074,7 +1216,7 @@
                           <button onClick={() => startEditOrder(o)} className="px-3.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold">
                             編輯
                           </button>
-                          <button onClick={() => setDeleteTargetOrder(o)} className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold">
+                          <button onClick={() => { playSfx('click'); setDeleteTargetOrder(o); }} className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold">
                             刪除
                           </button>
                         </div>
@@ -1127,11 +1269,11 @@
                 <div className="bg-white/65 border border-white/80 rounded-3xl p-4 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex bg-slate-200/70 p-1 rounded-2xl">
                     {[{ id: 'day', label: '今日' }, { id: 'month', label: '本月' }, { id: 'year', label: '年度' }].map((p) => (
-                      <button key={p.id} onClick={() => setReportPeriod(p.id)} className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold ${reportPeriod === p.id ? 'bg-white shadow-sm' : 'text-slate-600'}`}>{p.label}</button>
+                      <button key={p.id} onClick={() => { playSfx('click'); setReportPeriod(p.id); }} className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold ${reportPeriod === p.id ? 'bg-white shadow-sm' : 'text-slate-600'}`}>{p.label}</button>
                     ))}
                   </div>
                   <div className="flex gap-2 flex-wrap">
-                    <button onClick={() => setShowBackfillModal(true)} className="px-3.5 py-2 rounded-2xl bg-amber-500 text-white text-xs font-semibold">+ 補登帳款</button>
+                    <button onClick={() => { playSfx('click'); setShowBackfillModal(true); }} className="px-3.5 py-2 rounded-2xl bg-amber-500 text-white text-xs font-semibold">+ 補登帳款</button>
                     <button onClick={() => exportCSV('events')} className="px-3.5 py-2 rounded-2xl bg-blue-600 text-white text-xs font-semibold">⬇ 匯出活動總表 CSV</button>
                     <button onClick={() => exportCSV('orders')} className="px-3.5 py-2 rounded-2xl bg-slate-900 text-white text-xs font-semibold">⬇ 匯出訂單明細 CSV</button>
                   </div>
@@ -1178,7 +1320,7 @@
                     <div>金額：<strong className="text-rose-600">${deleteTargetOrder.totalAmount}</strong></div>
                   </div>
                   <div className="flex gap-2">
-                    <button onClick={() => setDeleteTargetOrder(null)} className="flex-1 py-2.5 rounded-2xl bg-slate-100 font-bold">取消</button>
+                    <button onClick={() => { playSfx('click'); setDeleteTargetOrder(null); }} className="flex-1 py-2.5 rounded-2xl bg-slate-100 font-bold">取消</button>
                     <button onClick={confirmDeleteOrder} className="flex-1 py-2.5 rounded-2xl bg-rose-600 text-white font-bold">確認刪除</button>
                   </div>
                 </div>
@@ -1228,7 +1370,7 @@
                   </div>
                   <input type="text" value={backfillForm.note} onChange={(e) => setBackfillForm({ ...backfillForm, note: e.target.value })} placeholder="補登備註（如：昨日 6 人聚會總帳）" className="w-full px-3 py-2 rounded-xl border" />
                   <div className="flex gap-2 pt-2">
-                    <button type="button" onClick={() => setShowBackfillModal(false)} className="flex-1 py-2.5 rounded-2xl bg-slate-100 font-bold">取消</button>
+                    <button type="button" onClick={() => { playSfx('click'); setShowBackfillModal(false); }} className="flex-1 py-2.5 rounded-2xl bg-slate-100 font-bold">取消</button>
                     <button type="submit" className="flex-1 py-2.5 rounded-2xl bg-amber-500 text-white font-bold">儲存補登</button>
                   </div>
                 </form>
@@ -1240,7 +1382,7 @@
                 <div className="bg-white/95 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5 text-center">
                   <div>
                     <h2 className="text-xl font-extrabold text-slate-900">今日打卡人員</h2>
-                    <p className="text-xs text-slate-500 mt-1">{getTodayStr()} ・ 目前時間 {getTimeStr()}</p>
+                    <p className="text-xs text-slate-500 mt-1">營業日 {getTodayStr()} ・ 目前時間 {getTimeStr()}</p>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     {STAFF_LIST.map((s) => {
@@ -1277,14 +1419,14 @@
                   {orderType === 'guest' && paymentMethod === '現金' && (
                     <div className="space-y-2">
                       <div className="flex gap-1.5">
-                        {[100, 500, 1000].map((amt) => <button key={amt} onClick={() => setCashReceived(String(amt))} className="flex-1 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold">${amt}</button>)}
+                        {[100, 500, 1000].map((amt) => <button key={amt} onClick={() => { playSfx('click'); setCashReceived(String(amt)); }} className="flex-1 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold">${amt}</button>)}
                       </div>
                       <input type="number" value={cashReceived} onChange={(e) => setCashReceived(e.target.value)} placeholder="實收現金金額..." className="w-full px-3 py-2 rounded-xl border text-sm font-semibold" />
                       {cashReceived !== '' && <div className="flex justify-between text-sm font-bold text-emerald-700 px-1"><span>找零</span><span>${Math.max(0, Number(cashReceived) - billSummary.totalAmount)}</span></div>}
                     </div>
                   )}
                   <div className="flex gap-2 pt-2">
-                    <button onClick={() => setShowCheckoutModal(false)} className="flex-1 py-3 rounded-2xl bg-slate-100 text-slate-700 font-bold">返回修改</button>
+                    <button onClick={() => { playSfx('click'); setShowCheckoutModal(false); }} className="flex-1 py-3 rounded-2xl bg-slate-100 text-slate-700 font-bold">返回修改</button>
                     <button onClick={confirmCheckout} className={`flex-1 py-3 rounded-2xl text-white font-bold ${editingOrder ? 'bg-amber-600' : 'bg-blue-600'}`}>確認送出</button>
                   </div>
                 </div>
@@ -1296,7 +1438,7 @@
                 <div onClick={(e) => e.stopPropagation()} className="bg-white/95 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 text-xs">
                   <h3 className="text-lg font-extrabold text-slate-900">下班囉！今日關帳結算</h3>
                   <div className="bg-slate-50 rounded-2xl p-3.5 space-y-1.5">
-                    <div className="flex justify-between"><span className="text-slate-500">日期 / 上工時間</span><span className="font-semibold">{todayStr} / {punchInInfo?.time || '-'}</span></div>
+                    <div className="flex justify-between"><span className="text-slate-500">營業日 / 上工時間</span><span className="font-semibold">{todayStr} / {punchInInfo?.time || '-'}</span></div>
                     <div className="flex justify-between"><span className="text-slate-500">值班人員</span><span className="font-bold">{punchInInfo?.staff?.join('、') || '未打卡'}</span></div>
                     <div className="flex justify-between"><span className="text-slate-500">今日訂單 / 入場人次</span><span className="font-semibold">{todayOrders.length} 筆 / {todayStats.totalHeadcount} 人</span></div>
                     <div className="flex justify-between"><span className="text-slate-500">現金 / 轉帳</span><span>${todayStats.cashTotal} / ${todayStats.transferTotal}</span></div>
@@ -1305,7 +1447,7 @@
                   <div className="flex flex-col gap-2">
                     <button disabled={isSyncing} onClick={() => handleCloseDayAndSync(true)} className="w-full py-3 rounded-2xl bg-blue-600 text-white font-bold">{isSyncing ? '同步中...' : '匯出今日 CSV 並關帳同步'}</button>
                     <button disabled={isSyncing} onClick={() => handleCloseDayAndSync(false)} className="w-full py-3 rounded-2xl bg-slate-900 text-white font-bold">直接關帳完成下班</button>
-                    <button onClick={() => setShowCloseModal(false)} className="w-full py-2 text-slate-500 font-semibold">取消</button>
+                    <button onClick={() => { playSfx('click'); setShowCloseModal(false); }} className="w-full py-2 text-slate-500 font-semibold">取消</button>
                   </div>
                 </div>
               </div>
@@ -1316,7 +1458,7 @@
                 <div onClick={(e) => e.stopPropagation()} className="bg-white/95 rounded-3xl max-w-md w-full p-6 space-y-4 text-xs max-h-[85vh] overflow-y-auto">
                   <div className="flex justify-between items-center">
                     <h3 className="font-bold text-base">管理活動選單</h3>
-                    <button onClick={() => setShowEventConfigModal(false)} className="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
+                    <button onClick={() => { playSfx('click'); setShowEventConfigModal(false); }} className="w-8 h-8 rounded-full bg-slate-100 font-bold">✕</button>
                   </div>
                   <form onSubmit={handleSaveEvent} className="space-y-2.5 bg-slate-50 p-3 rounded-2xl">
                     <input type="text" value={eventForm.name} onChange={(e) => setEventForm({ ...eventForm, name: e.target.value })} placeholder="活動名稱（如：讀書會）" className="w-full px-3 py-2 rounded-xl border text-sm font-semibold" />
@@ -1330,7 +1472,7 @@
                   <div className="space-y-1.5">
                     {eventsList.map((ev) => (
                       <div key={ev.id} className="flex items-center justify-between bg-white border rounded-xl p-2.5">
-                        <div className="cursor-pointer" onClick={() => setEventForm({ includeCurry: false, ...ev })}>
+                        <div className="cursor-pointer" onClick={() => { playSfx('click'); setEventForm({ includeCurry: false, ...ev }); }}>
                           <div className="font-bold">{ev.name} (${ev.price})</div>
                           <div className="text-[10px] text-slate-400">
                             {ev.includeDrink ? '含飲品兌換' : '純門票'}・{ev.includeCurry ? '附咖哩飯' : '無附咖哩飯'}
@@ -1349,7 +1491,7 @@
                 <div onClick={(e) => e.stopPropagation()} className="bg-white/95 w-full max-w-[430px] rounded-t-3xl p-5 space-y-3 max-h-[80vh] overflow-y-auto">
                   <div className="flex justify-between items-center">
                     <span className="font-bold text-sm">{currentGuestLabel}</span>
-                    <button onClick={() => setMobileCartOpen(false)} className="px-2 py-1 bg-slate-100 rounded-full text-xs">✕</button>
+                    <button onClick={() => { playSfx('click'); setMobileCartOpen(false); }} className="px-2 py-1 bg-slate-100 rounded-full text-xs">✕</button>
                   </div>
                   <div className="space-y-2">
                     {cart.map((item) => (
